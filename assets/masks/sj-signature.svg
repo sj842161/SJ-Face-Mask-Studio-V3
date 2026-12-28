@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 480" width="400" height="480" fill="none">
+  <defs>
+    <linearGradient id="sjArmor" x1="200" y1="16" x2="200" y2="468" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#1a2436"/>
+      <stop offset="40%" stop-color="#0a0f18"/>
+      <stop offset="100%" stop-color="#03050a"/>
+    </linearGradient>
+    <linearGradient id="sjAccent" x1="40" y1="100" x2="360" y2="380" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#00f6ff"/>
+      <stop offset="50%" stop-color="#008cff"/>
+      <stop offset="100%" stop-color="#00f0ff"/>
+    </linearGradient>
+    <filter id="sjMaskGlow" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="4" result="b"/>
+      <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+  </defs>
+  <!-- Cyber-wing cheek fins -->
+  <path d="M44 176L16 144L24 226L50 264Z" fill="#0c1421" stroke="#00d9ff" stroke-width="2.5"/>
+  <path d="M356 176L384 144L376 226L350 264Z" fill="#0c1421" stroke="#00d9ff" stroke-width="2.5"/>
+  <!-- Primary Signature Shell -->
+  <path d="M200 18L298 54L352 136L362 240L322 364L254 448L200 468L146 448L78 364L38 240L48 136L102 54L200 18Z"
+        fill="url(#sjArmor)" stroke="url(#sjAccent)" stroke-width="4"/>
+  <!-- Layered inner bevel armor -->
+  <path d="M200 36L284 68L334 144L342 238L306 352L244 430L200 448L156 430L94 352L58 238L66 144L116 68L200 36Z"
+        stroke="#0088ff" stroke-opacity="0.55" stroke-width="1.8"/>
+  <!-- Forehead SJ Crest Badge -->
+  <path d="M148 52H252L236 130L200 144L164 130L148 52Z" fill="#050912" stroke="url(#sjAccent)" stroke-width="2.5"/>
+  <g filter="url(#sjMaskGlow)">
+    <!-- Monogram S -->
+    <path d="M194 74H176L170 80V90L176 95H189L193 99V108L188 113H171" stroke="#00f6ff" stroke-width="4.5" stroke-linecap="square"/>
+    <!-- Monogram J -->
+    <path d="M203 74H230M218 74V107L212 113H202L198 109" stroke="#ffffff" stroke-width="4.5" stroke-linecap="square"/>
+    <!-- Dual razor neon eyes -->
+    <path d="M72 174L176 192L152 216L84 204L72 174Z" fill="#02060c" stroke="#00f6ff" stroke-width="3.2"/>
+    <path d="M328 174L224 192L248 216L316 204L328 174Z" fill="#02060c" stroke="#00f6ff" stroke-width="3.2"/>
+    <path d="M90 190L158 202" stroke="#00f6ff" stroke-width="5" stroke-linecap="round"/>
+    <path d="M310 190L242 202" stroke="#00f6ff" stroke-width="5" stroke-linecap="round"/>
+  </g>
+  <!-- Angular nose bridge -->
+  <path d="M180 184L200 170L220 184L214 312L200 324L186 312L180 184Z" fill="#0d1523" stroke="#00aaff" stroke-width="2"/>
+  <!-- Lower sculpted respirator -->
+  <path d="M114 294L182 328H218L286 294L266 410L200 440L134 410L114 294Z" fill="#060a12" stroke="url(#sjAccent)" stroke-width="2.5"/>
+  <g filter="url(#sjMaskGlow)">
+    <path d="M138 336L164 364L146 392" stroke="#00e5ff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M262 336L236 364L254 392" stroke="#00e5ff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M174 364H226M180 384H220M188 404H212" stroke="#00f6ff" stroke-width="3.5" stroke-linecap="round"/>
+  </g>
+  <!-- Side armor vents -->
+  <path d="M68 258L108 282M68 278L108 302M332 258L292 282M332 278L292 302" stroke="#009dff" stroke-width="2.5" stroke-linecap="round"/>
+</svg>

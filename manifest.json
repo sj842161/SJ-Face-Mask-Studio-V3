@@ -1,0 +1,23 @@
+{
+  "name": "SJ Face Mask Studio V3 ULTIMATE",
+  "short_name": "SJ Mask Studio",
+  "description": "Real-time AI face mask tracking, video editing, cyberpunk effects, audio mixing, and local browser export. Powered by Learn Coding with Sunil.",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#04060a",
+  "theme_color": "#00e5ff",
+  "orientation": "any",
+  "icons": [
+    {
+      "src": "./assets/icons/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./assets/logo/sj-logo.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}

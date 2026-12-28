@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 480" width="400" height="480" fill="none">
+  <defs>
+    <linearGradient id="cyberShell" x1="200" y1="20" x2="200" y2="465" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#121824"/>
+      <stop offset="50%" stop-color="#090d14"/>
+      <stop offset="100%" stop-color="#04060a"/>
+    </linearGradient>
+    <linearGradient id="cyberNeon" x1="60" y1="180" x2="340" y2="210" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#00f6ff"/>
+      <stop offset="50%" stop-color="#0088ff"/>
+      <stop offset="100%" stop-color="#00f6ff"/>
+    </linearGradient>
+    <filter id="ledGlow" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="4" result="b"/>
+      <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+  </defs>
+  <!-- Angular cyber chassis -->
+  <path d="M200 22L292 48L348 122L364 218L334 350L264 446L200 462L136 446L66 350L36 218L52 122L108 48L200 22Z"
+        fill="url(#cyberShell)" stroke="#00c8ff" stroke-width="3"/>
+  <!-- Outer frame seam -->
+  <path d="M200 38L280 62L332 132L346 216L318 340L256 430L200 444L144 430L82 340L54 216L68 132L120 62L200 38Z"
+        stroke="#0066cc" stroke-opacity="0.55" stroke-width="1.5"/>
+  <!-- Side ear stabilizer nodes -->
+  <rect x="20" y="168" width="24" height="82" rx="6" fill="#0d1420" stroke="#00e5ff" stroke-width="2"/>
+  <rect x="356" y="168" width="24" height="82" rx="6" fill="#0d1420" stroke="#00e5ff" stroke-width="2"/>
+  <path d="M26 184H38M26 200H38M26 216H38M26 232H38" stroke="#00f6ff" stroke-width="2" stroke-linecap="round"/>
+  <path d="M362 184H374M362 200H374M362 216H374M362 232H374" stroke="#00f6ff" stroke-width="2" stroke-linecap="round"/>
+  <!-- Glowing LED visor band -->
+  <path d="M62 162L178 176L200 188L222 176L338 162L330 220L218 228L200 218L182 228L70 220L62 162Z"
+        fill="#040812" stroke="#00f0ff" stroke-width="2.5"/>
+  <g filter="url(#ledGlow)">
+    <!-- Digital LED chevron eyes -->
+    <path d="M88 186L134 198L164 190" stroke="url(#cyberNeon)" stroke-width="7" stroke-linecap="square" stroke-linejoin="miter"/>
+    <path d="M312 186L266 198L236 190" stroke="url(#cyberNeon)" stroke-width="7" stroke-linecap="square" stroke-linejoin="miter"/>
+    <path d="M96 206H148M252 206H304" stroke="#00f6ff" stroke-width="2.5" stroke-dasharray="10 6"/>
+    <!-- Forehead telemetry bar -->
+    <path d="M148 86H252M166 100H234" stroke="#00e5ff" stroke-width="3.5" stroke-linecap="round"/>
+    <circle cx="200" cy="118" r="5" fill="#00f6ff"/>
+    <!-- Cheek circuit LEDs -->
+    <path d="M88 266L134 294L154 344" stroke="#00e5ff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M312 266L266 294L246 344" stroke="#00e5ff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+    <!-- Glowing mouth equalizer bars -->
+    <rect x="148" y="348" width="12" height="22" rx="3" fill="#00e5ff"/>
+    <rect x="168" y="338" width="12" height="42" rx="3" fill="#009dff"/>
+    <rect x="188" y="330" width="12" height="58" rx="3" fill="#00f6ff"/>
+    <rect x="208" y="330" width="12" height="58" rx="3" fill="#00f6ff"/>
+    <rect x="228" y="338" width="12" height="42" rx="3" fill="#009dff"/>
+    <rect x="248" y="348" width="12" height="22" rx="3" fill="#00e5ff"/>
+  </g>
+  <!-- Center nose armor bridge -->
+  <path d="M188 228L212 228L222 308L200 320L178 308L188 228Z" fill="#0c1421" stroke="#0099ff" stroke-width="2"/>
+  <!-- Jaw vent lines -->
+  <path d="M126 402L152 418H248L274 402" stroke="#00d5ff" stroke-width="2.5"/>
+  <path d="M168 432H232" stroke="#0088ff" stroke-width="2" stroke-linecap="round"/>
+</svg>

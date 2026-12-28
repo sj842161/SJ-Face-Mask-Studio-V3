@@ -1,0 +1,55 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 480" width="400" height="480" fill="none">
+  <defs>
+    <linearGradient id="metal" x1="40" y1="30" x2="360" y2="450" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#3a4a63"/>
+      <stop offset="35%" stop-color="#1b2433"/>
+      <stop offset="70%" stop-color="#28354a"/>
+      <stop offset="100%" stop-color="#0f1520"/>
+    </linearGradient>
+    <linearGradient id="optic" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#00f7ff"/>
+      <stop offset="100%" stop-color="#0066ff"/>
+    </linearGradient>
+    <filter id="opticGlow" x="-40%" y="-40%" width="180%" height="180%">
+      <feGaussianBlur stdDeviation="4" result="b"/>
+      <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+  </defs>
+  <!-- Main armored cranium -->
+  <path d="M132 24H268L340 84L362 184L348 312L284 434L236 462H164L116 434L52 312L38 184L60 84L132 24Z"
+        fill="url(#metal)" stroke="#627ba1" stroke-width="3"/>
+  <!-- Panel seams -->
+  <path d="M132 24L154 128H246L268 24" stroke="#0c111a" stroke-width="4"/>
+  <path d="M154 128L128 244L62 244" stroke="#0c111a" stroke-width="4"/>
+  <path d="M246 128L272 244L338 244" stroke="#0c111a" stroke-width="4"/>
+  <!-- Forehead crest sensor -->
+  <path d="M168 56H232L224 106H176L168 56Z" fill="#0d131d" stroke="#536d91" stroke-width="2"/>
+  <circle cx="200" cy="81" r="10" fill="#041824" stroke="#00e5ff" stroke-width="2"/>
+  <circle cx="200" cy="81" r="4.5" fill="#00f7ff" filter="url(#opticGlow)"/>
+  <!-- Eye socket housings -->
+  <path d="M74 166H174L164 218H84L74 166Z" fill="#070a10" stroke="#4f678a" stroke-width="2.5"/>
+  <path d="M226 166H326L316 218H236L226 166Z" fill="#070a10" stroke="#4f678a" stroke-width="2.5"/>
+  <!-- Glowing optic rings -->
+  <g filter="url(#opticGlow)">
+    <circle cx="128" cy="192" r="19" stroke="url(#optic)" stroke-width="4"/>
+    <circle cx="128" cy="192" r="8" fill="#00f7ff"/>
+    <circle cx="272" cy="192" r="19" stroke="url(#optic)" stroke-width="4"/>
+    <circle cx="272" cy="192" r="8" fill="#00f7ff"/>
+  </g>
+  <!-- Nose mechanical bridge -->
+  <path d="M180 156H220L216 296H184L180 156Z" fill="#17202e" stroke="#587094" stroke-width="2"/>
+  <path d="M192 276H208" stroke="#00d9ff" stroke-width="2"/>
+  <!-- Hydraulic cheek struts -->
+  <path d="M68 270L132 302L122 392L78 336L68 270Z" fill="#111824" stroke="#496082" stroke-width="2"/>
+  <path d="M332 270L268 302L278 392L322 336L332 270Z" fill="#111824" stroke="#496082" stroke-width="2"/>
+  <!-- Rivets -->
+  <circle cx="96" cy="144" r="3" fill="#89a5cf"/>
+  <circle cx="304" cy="144" r="3" fill="#89a5cf"/>
+  <circle cx="88" cy="288" r="3" fill="#89a5cf"/>
+  <circle cx="312" cy="288" r="3" fill="#89a5cf"/>
+  <circle cx="152" cy="430" r="3" fill="#89a5cf"/>
+  <circle cx="248" cy="430" r="3" fill="#89a5cf"/>
+  <!-- Ventilated steel jaw plate -->
+  <path d="M138 326H262L252 422L200 442L148 422L138 326Z" fill="#0c121c" stroke="#587196" stroke-width="2.5"/>
+  <path d="M154 348H246M156 368H244M160 388H240M168 408H232" stroke="#00b7ff" stroke-opacity="0.7" stroke-width="4" stroke-linecap="square"/>
+</svg>

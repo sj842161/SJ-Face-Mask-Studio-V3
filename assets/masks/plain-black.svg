@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 480" width="400" height="480" fill="none">
+  <defs>
+    <radialGradient id="obsidian" cx="38%" cy="30%" r="72%">
+      <stop offset="0%" stop-color="#29303c"/>
+      <stop offset="35%" stop-color="#11151d"/>
+      <stop offset="78%" stop-color="#07090d"/>
+      <stop offset="100%" stop-color="#020305"/>
+    </radialGradient>
+    <linearGradient id="rim" x1="60" y1="40" x2="340" y2="440" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#5a6b85" stop-opacity="0.65"/>
+      <stop offset="50%" stop-color="#1b2230" stop-opacity="0.4"/>
+      <stop offset="100%" stop-color="#0088ff" stop-opacity="0.35"/>
+    </linearGradient>
+    <linearGradient id="noseSpec" x1="180" y1="150" x2="220" y2="310" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.14"/>
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+  <!-- Sculpted full-face shell -->
+  <path d="M200 18C104 18 44 86 42 184C40 278 66 364 114 422C146 458 176 468 200 468C224 468 254 458 286 422C334 364 360 278 358 184C356 86 296 18 200 18Z"
+        fill="url(#obsidian)" stroke="url(#rim)" stroke-width="3"/>
+  <!-- Soft forehead sheen -->
+  <ellipse cx="170" cy="108" rx="68" ry="42" fill="#ffffff" fill-opacity="0.045"/>
+  <!-- Subtle sculpted brow -->
+  <path d="M78 164C116 144 162 148 188 172" stroke="#364154" stroke-width="2" stroke-opacity="0.6"/>
+  <path d="M322 164C284 144 238 148 212 172" stroke="#364154" stroke-width="2" stroke-opacity="0.6"/>
+  <!-- Subtle recessed eye contours (tinted dark glossy cutouts) -->
+  <path d="M90 192C112 176 148 176 170 196C148 212 112 212 90 192Z" fill="#010203" stroke="#2c3545" stroke-width="1.8"/>
+  <path d="M310 192C288 176 252 176 230 196C252 212 288 212 310 192Z" fill="#010203" stroke="#2c3545" stroke-width="1.8"/>
+  <!-- Minimalist nose ridge highlight -->
+  <path d="M200 172C190 218 182 268 180 296C188 308 212 308 220 296C218 268 210 218 200 172Z" fill="url(#noseSpec)"/>
+  <path d="M186 296C194 302 206 302 214 296" stroke="#262d3b" stroke-width="2" stroke-linecap="round"/>
+  <!-- Cheekbone sculpting shadows -->
+  <path d="M62 246C96 278 118 320 126 378" stroke="#000000" stroke-opacity="0.45" stroke-width="8" stroke-linecap="round"/>
+  <path d="M338 246C304 278 282 320 274 378" stroke="#000000" stroke-opacity="0.45" stroke-width="8" stroke-linecap="round"/>
+  <!-- Subtle micro-vent dots over mouth area -->
+  <g fill="#2e3747">
+    <circle cx="164" cy="348" r="2.2"/><circle cx="178" cy="348" r="2.2"/><circle cx="192" cy="348" r="2.2"/>
+    <circle cx="208" cy="348" r="2.2"/><circle cx="222" cy="348" r="2.2"/><circle cx="236" cy="348" r="2.2"/>
+    <circle cx="171" cy="360" r="2.2"/><circle cx="185" cy="360" r="2.2"/><circle cx="200" cy="360" r="2.2"/>
+    <circle cx="215" cy="360" r="2.2"/><circle cx="229" cy="360" r="2.2"/>
+  </g>
+  <!-- Chin contour -->
+  <path d="M168 424C186 434 214 434 232 424" stroke="#303b4f" stroke-width="1.8" stroke-linecap="round"/>
+</svg>

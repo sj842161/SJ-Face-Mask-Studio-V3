@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 480" width="400" height="480" fill="none">
+  <defs>
+    <linearGradient id="techBase" x1="200" y1="20" x2="200" y2="466" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0b1019"/>
+      <stop offset="100%" stop-color="#030508"/>
+    </linearGradient>
+    <filter id="tGlow" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="3.2" result="b"/>
+      <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+    <pattern id="hex" width="24" height="21" patternUnits="userSpaceOnUse">
+      <path d="M12 0L24 6V15L12 21L0 15V6L12 0Z" fill="none" stroke="#00e5ff" stroke-opacity="0.16" stroke-width="1"/>
+    </pattern>
+  </defs>
+  <!-- Faceted PCB shell -->
+  <path d="M200 20L300 56L354 148L358 260L316 378L244 456H156L84 378L42 260L46 148L100 56L200 20Z"
+        fill="url(#techBase)" stroke="#00e5ff" stroke-width="3"/>
+  <path d="M200 20L300 56L354 148L358 260L316 378L244 456H156L84 378L42 260L46 148L100 56L200 20Z"
+        fill="url(#hex)"/>
+  <!-- Glowing PCB trace lines -->
+  <g filter="url(#tGlow)">
+    <!-- Forehead circuit -->
+    <path d="M116 92H164L184 120H216L236 92H284" stroke="#00f0ff" stroke-width="2.5"/>
+    <path d="M200 32V96M146 66L170 92M254 66L230 92" stroke="#0090ff" stroke-width="2.2"/>
+    <circle cx="116" cy="92" r="4" fill="#00f0ff"/>
+    <circle cx="284" cy="92" r="4" fill="#00f0ff"/>
+    <circle cx="200" cy="32" r="4" fill="#00f0ff"/>
+    <!-- Triangular neon eye frames -->
+    <path d="M74 176L178 164L162 216L88 212L74 176Z" fill="#02050a" stroke="#00f6ff" stroke-width="3.2"/>
+    <path d="M326 176L222 164L238 216L312 212L326 176Z" fill="#02050a" stroke="#00f6ff" stroke-width="3.2"/>
+    <path d="M98 192H150M250 192H302" stroke="#00aaff" stroke-width="3" stroke-linecap="round"/>
+    <!-- Cheek circuit bus -->
+    <path d="M62 252L116 286V334L148 364" stroke="#00f0ff" stroke-width="2.5"/>
+    <path d="M338 252L284 286V334L252 364" stroke="#00f0ff" stroke-width="2.5"/>
+    <path d="M78 292L104 310V356L136 394" stroke="#0077ff" stroke-width="2"/>
+    <path d="M322 292L296 310V356L264 394" stroke="#0077ff" stroke-width="2"/>
+    <!-- Corner node LEDs -->
+    <circle cx="148" cy="364" r="4" fill="#00f6ff"/>
+    <circle cx="252" cy="364" r="4" fill="#00f6ff"/>
+    <!-- Digital jaw matrix -->
+    <path d="M148 326H252L242 418H158L148 326Z" fill="#050911" stroke="#00b4ff" stroke-width="2"/>
+    <path d="M164 348H236M168 370H232M172 392H228" stroke="#00f0ff" stroke-width="3" stroke-dasharray="14 8"/>
+  </g>
+</svg>

@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 480" width="400" height="480" fill="none">
+  <defs>
+    <linearGradient id="futBlue" x1="200" y1="16" x2="200" y2="466" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0b3a6e" stop-opacity="0.92"/>
+      <stop offset="45%" stop-color="#052147" stop-opacity="0.95"/>
+      <stop offset="100%" stop-color="#031026" stop-opacity="0.97"/>
+    </linearGradient>
+    <linearGradient id="holoVisor" x1="60" y1="160" x2="340" y2="230" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#00f2ff" stop-opacity="0.35"/>
+      <stop offset="50%" stop-color="#0095ff" stop-opacity="0.16"/>
+      <stop offset="100%" stop-color="#00f2ff" stop-opacity="0.35"/>
+    </linearGradient>
+    <linearGradient id="edgeGlow" x1="0" y1="0" x2="400" y2="480" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#00f6ff"/>
+      <stop offset="50%" stop-color="#0077ff"/>
+      <stop offset="100%" stop-color="#00d9ff"/>
+    </linearGradient>
+    <filter id="fGlow" x="-25%" y="-25%" width="150%" height="150%">
+      <feGaussianBlur stdDeviation="4" result="b"/>
+      <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+  </defs>
+  <!-- Sleek aerodynamic shell -->
+  <path d="M200 18C112 18 52 78 44 176C36 276 74 378 142 440C166 462 184 468 200 468C216 468 234 462 258 440C326 378 364 276 356 176C348 78 288 18 200 18Z"
+        fill="url(#futBlue)" stroke="url(#edgeGlow)" stroke-width="3.5"/>
+  <!-- Holographic wrap visor -->
+  <path d="M52 162C120 138 280 138 348 162L338 230C274 214 232 232 200 242C168 232 126 214 62 230L52 162Z"
+        fill="url(#holoVisor)" stroke="#00f0ff" stroke-width="2.5"/>
+  <!-- HUD arcs across visor -->
+  <g filter="url(#fGlow)">
+    <path d="M88 186C116 172 150 174 172 192" stroke="#00f6ff" stroke-width="3" stroke-linecap="round"/>
+    <path d="M312 186C284 172 250 174 228 192" stroke="#00f6ff" stroke-width="3" stroke-linecap="round"/>
+    <circle cx="134" cy="196" r="14" stroke="#00e5ff" stroke-width="2" stroke-dasharray="6 4"/>
+    <circle cx="266" cy="196" r="14" stroke="#00e5ff" stroke-width="2" stroke-dasharray="6 4"/>
+    <!-- Crown energy spine -->
+    <path d="M200 26V138" stroke="#00f6ff" stroke-width="4" stroke-linecap="round"/>
+    <path d="M168 54L200 92L232 54" stroke="#53d2ff" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+  <!-- Turbine cheek pods -->
+  <ellipse cx="96" cy="316" rx="26" ry="26" fill="#041226" stroke="#00c8ff" stroke-width="2.5"/>
+  <circle cx="96" cy="316" r="12" stroke="#00f0ff" stroke-width="2"/>
+  <path d="M96 298V334M78 316H114" stroke="#00aaff" stroke-width="1.8"/>
+  <ellipse cx="304" cy="316" rx="26" ry="26" fill="#041226" stroke="#00c8ff" stroke-width="2.5"/>
+  <circle cx="304" cy="316" r="12" stroke="#00f0ff" stroke-width="2"/>
+  <path d="M304 298V334M286 316H322" stroke="#00aaff" stroke-width="1.8"/>
+  <!-- Streamlined lower shield -->
+  <path d="M128 294C166 280 234 280 272 294L244 426C222 442 178 442 156 426L128 294Z" fill="#041730" stroke="#00b4ff" stroke-width="2"/>
+  <path d="M148 342C176 356 224 356 252 342" stroke="#00f0ff" stroke-width="2.5" stroke-linecap="round"/>
+  <path d="M158 372C180 384 220 384 242 372" stroke="#00a6ff" stroke-width="2.5" stroke-linecap="round"/>
+  <path d="M172 402C188 410 212 410 228 402" stroke="#0080ff" stroke-width="2.5" stroke-linecap="round"/>
+</svg>

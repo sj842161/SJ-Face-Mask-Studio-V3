@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" width="120" height="120" fill="none">
+  <defs>
+    <linearGradient id="sjBlue" x1="0" y1="0" x2="120" y2="120" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#00f0ff"/>
+      <stop offset="50%" stop-color="#008cff"/>
+      <stop offset="100%" stop-color="#0044ff"/>
+    </linearGradient>
+    <linearGradient id="sjDark" x1="0" y1="0" x2="0" y2="120" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0e1726"/>
+      <stop offset="100%" stop-color="#05080f"/>
+    </linearGradient>
+    <filter id="sjGlow" x="-25%" y="-25%" width="150%" height="150%">
+      <feGaussianBlur stdDeviation="3.5" result="blur"/>
+      <feMerge>
+        <feMergeNode in="blur"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+  </defs>
+  <!-- Hex shield base -->
+  <path d="M60 6L108 32V88L60 114L12 88V32L60 6Z" fill="url(#sjDark)" stroke="url(#sjBlue)" stroke-width="3.5"/>
+  <path d="M60 14L100 36V84L60 106L20 84V36L60 14Z" stroke="#00e5ff" stroke-opacity="0.3" stroke-width="1"/>
+  <!-- Corner tech ticks -->
+  <path d="M60 6V18M108 32L97 38M108 88L97 82M60 114V102M12 88L23 82M12 32L23 38" stroke="#00e5ff" stroke-width="1.5" stroke-opacity="0.65"/>
+  <!-- Stylized SJ monogram -->
+  <g filter="url(#sjGlow)">
+    <!-- S -->
+    <path d="M55 40H36L29 47V57L36 62H49L53 66V74L48 79H30" stroke="url(#sjBlue)" stroke-width="5.5" stroke-linecap="square" stroke-linejoin="miter"/>
+    <!-- J -->
+    <path d="M64 40H89M79 40V73L72 80H62L57 75" stroke="#ffffff" stroke-width="5.5" stroke-linecap="square" stroke-linejoin="miter"/>
+    <path d="M79 40V73L72 80H62L57 75" stroke="#00e5ff" stroke-width="2" stroke-linecap="square" stroke-linejoin="miter" opacity="0.8"/>
+  </g>
+  <!-- Lower visor line -->
+  <path d="M40 92H80" stroke="url(#sjBlue)" stroke-width="2" stroke-linecap="round"/>
+  <circle cx="60" cy="92" r="2.2" fill="#00f0ff"/>
+</svg>

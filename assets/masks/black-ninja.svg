@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 480" width="400" height="480" fill="none">
+  <defs>
+    <linearGradient id="ninjaCloth" x1="200" y1="20" x2="200" y2="465" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#1e2430"/>
+      <stop offset="45%" stop-color="#0d1118"/>
+      <stop offset="100%" stop-color="#05070b"/>
+    </linearGradient>
+    <linearGradient id="ninjaPlate" x1="60" y1="80" x2="340" y2="140" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#141a24"/>
+      <stop offset="50%" stop-color="#2c3749"/>
+      <stop offset="100%" stop-color="#101620"/>
+    </linearGradient>
+    <pattern id="weave" width="8" height="8" patternUnits="userSpaceOnUse">
+      <path d="M0 4H8M4 0V8" stroke="#ffffff" stroke-opacity="0.035" stroke-width="1"/>
+    </pattern>
+  </defs>
+  <!-- Outer Shinobi Hood & Wrap (leaving sharp open eye slit) -->
+  <path d="M200 18C106 18 46 82 40 174C36 238 44 306 72 368C102 432 152 468 200 468C248 468 298 432 328 368C356 306 364 238 360 174C354 82 294 18 200 18ZM82 178C108 164 148 166 178 188C164 202 126 206 90 198C84 192 80 185 82 178ZM318 178C320 185 316 192 310 198C274 206 236 202 222 188C252 166 292 164 318 178Z"
+        fill="url(#ninjaCloth)" fill-rule="evenodd" stroke="#2f3a4d" stroke-width="3"/>
+  <path d="M200 18C106 18 46 82 40 174C36 238 44 306 72 368C102 432 152 468 200 468C248 468 298 432 328 368C356 306 364 238 360 174C354 82 294 18 200 18ZM82 178C108 164 148 166 178 188C164 202 126 206 90 198C84 192 80 185 82 178ZM318 178C320 185 316 192 310 198C274 206 236 202 222 188C252 166 292 164 318 178Z"
+        fill="url(#weave)" fill-rule="evenodd"/>
+  <!-- Forehead tactical band -->
+  <path d="M52 118C110 92 290 92 348 118L340 156C284 134 116 134 60 156L52 118Z" fill="url(#ninjaPlate)" stroke="#3e4f68" stroke-width="2"/>
+  <path d="M128 112H272L264 138H136L128 112Z" fill="#090d14" stroke="#536885" stroke-width="1.5"/>
+  <!-- Subtle shinobi emblem lines -->
+  <path d="M174 125H226M190 118L200 132L210 118" stroke="#00b4ff" stroke-opacity="0.7" stroke-width="2" stroke-linecap="round"/>
+  <!-- Nose bridge crease & lower face folds -->
+  <path d="M46 218C114 242 164 226 200 220C236 226 286 242 354 218" stroke="#000000" stroke-width="6" stroke-opacity="0.7"/>
+  <path d="M48 220C114 244 164 228 200 222C236 228 286 244 352 220" stroke="#364257" stroke-width="1.5"/>
+  <path d="M56 266C116 300 284 300 344 266" stroke="#222a38" stroke-width="2"/>
+  <path d="M68 318C128 352 272 352 332 318" stroke="#1e2532" stroke-width="2"/>
+  <path d="M92 372C146 404 254 404 308 372" stroke="#1b222e" stroke-width="2"/>
+  <!-- Armored lower jaw breather -->
+  <path d="M124 300C160 286 240 286 276 300L256 410C234 432 166 432 144 410L124 300Z" fill="#0b0f16" stroke="#344257" stroke-width="2"/>
+  <path d="M148 330H252M152 350H248M158 370H242M168 390H232" stroke="#2a364a" stroke-width="3" stroke-linecap="round"/>
+  <path d="M180 296L200 416L220 296" stroke="#1d2636" stroke-width="2"/>
+  <!-- Eye slit trim -->
+  <path d="M82 178C108 164 148 166 178 188C164 202 126 206 90 198C84 192 80 185 82 178Z" stroke="#3b4d68" stroke-width="2.5"/>
+  <path d="M318 178C320 185 316 192 310 198C274 206 236 202 222 188C252 166 292 164 318 178Z" stroke="#3b4d68" stroke-width="2.5"/>
+</svg>
