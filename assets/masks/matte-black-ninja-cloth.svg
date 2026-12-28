@@ -1,0 +1,100 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 280" width="400" height="280" fill="none">
+  <defs>
+    <!-- Realistic matte cotton/cloth shading (zero plastic gloss, zero neon) -->
+    <radialGradient id="clothMain" cx="50%" cy="32%" r="72%">
+      <stop offset="0%" stop-color="#212328"/>
+      <stop offset="38%" stop-color="#14161a"/>
+      <stop offset="76%" stop-color="#0b0c0f"/>
+      <stop offset="100%" stop-color="#060709"/>
+    </radialGradient>
+    <linearGradient id="noseShade" x1="150" y1="20" x2="250" y2="20" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#000000" stop-opacity="0.35"/>
+      <stop offset="46%" stop-color="#2d3038" stop-opacity="0.22"/>
+      <stop offset="50%" stop-color="#050608" stop-opacity="0.55"/>
+      <stop offset="54%" stop-color="#292c34" stop-opacity="0.2"/>
+      <stop offset="100%" stop-color="#000000" stop-opacity="0.35"/>
+    </linearGradient>
+    <linearGradient id="chinShade" x1="200" y1="145" x2="200" y2="270" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#1c1e23" stop-opacity="0"/>
+      <stop offset="58%" stop-color="#08090c" stop-opacity="0.38"/>
+      <stop offset="100%" stop-color="#020304" stop-opacity="0.72"/>
+    </linearGradient>
+    <!-- Fine woven cotton fabric pattern -->
+    <pattern id="cottonWeave" width="6" height="6" patternUnits="userSpaceOnUse">
+      <path d="M0 1.5H6M0 4.5H6" stroke="#ffffff" stroke-opacity="0.028" stroke-width="0.7"/>
+      <path d="M1.5 0V6M4.5 0V6" stroke="#000000" stroke-opacity="0.22" stroke-width="0.7"/>
+    </pattern>
+  </defs>
+
+  <!-- Subtle matte cloth ear straps anchoring off left/right cheeks -->
+  <path d="M22 68C10 66 2 76 4 92C6 112 20 130 38 140L44 128C28 118 18 104 16 90C15 80 18 76 26 78Z"
+        fill="#0d0e11" stroke="#1f2228" stroke-width="1"/>
+  <path d="M378 68C390 66 398 76 396 92C394 112 380 130 362 140L356 128C372 118 382 104 384 90C385 80 382 76 374 78Z"
+        fill="#0d0e11" stroke="#1f2228" stroke-width="1"/>
+
+  <!-- Main lower-face cloth silhouette: nose bridge arch down cleanly below eyes, wraps jaw & chin -->
+  <path d="M200 16
+           C166 16 142 36 104 42
+           C68 48 36 52 18 64
+           C20 112 36 166 72 208
+           C112 252 158 268 200 268
+           C242 268 288 252 328 208
+           C364 166 380 112 382 64
+           C364 52 332 48 296 42
+           C258 36 234 16 200 16Z"
+        fill="url(#clothMain)" stroke="#24272e" stroke-width="1.8"/>
+
+  <!-- Woven matte cotton texture overlay -->
+  <path d="M200 16
+           C166 16 142 36 104 42
+           C68 48 36 52 18 64
+           C20 112 36 166 72 208
+           C112 252 158 268 200 268
+           C242 268 288 252 328 208
+           C364 166 380 112 382 64
+           C364 52 332 48 296 42
+           C258 36 234 16 200 16Z"
+        fill="url(#cottonWeave)"/>
+
+  <!-- Natural nose-bridge vertical center shading & seam -->
+  <path d="M200 16
+           C166 16 142 36 104 42
+           C68 48 36 52 18 64
+           C20 112 36 166 72 208
+           C112 252 158 268 200 268
+           C242 268 288 252 328 208
+           C364 166 380 112 382 64
+           C364 52 332 48 296 42
+           C258 36 234 16 200 16Z"
+        fill="url(#noseShade)"/>
+  <path d="M200 16
+           C166 16 142 36 104 42
+           C68 48 36 52 18 64
+           C20 112 36 166 72 208
+           C112 252 158 268 200 268
+           C242 268 288 252 328 208
+           C364 166 380 112 382 64
+           C364 52 332 48 296 42
+           C258 36 234 16 200 16Z"
+        fill="url(#chinShade)"/>
+
+  <!-- Stitched center cloth seam down nose & mouth -->
+  <path d="M200 20V262" stroke="#06070a" stroke-width="3.2" stroke-opacity="0.7"/>
+  <path d="M200 20V262" stroke="#2c3038" stroke-width="0.9" stroke-dasharray="3.5 3" stroke-opacity="0.55"/>
+
+  <!-- Top hem binding (nose wire / soft edge below eyes) -->
+  <path d="M22 68C40 58 70 54 106 48C144 42 168 24 200 24C232 24 256 42 294 48C330 54 360 58 378 68"
+        stroke="#2f333c" stroke-width="2" stroke-opacity="0.65" stroke-linecap="round"/>
+
+  <!-- Realistic draped soft cloth pleat folds across cheeks & jaw -->
+  <path d="M36 108C92 128 148 134 200 124C252 134 308 128 364 108" stroke="#040507" stroke-opacity="0.48" stroke-width="4.5" stroke-linecap="round"/>
+  <path d="M38 111C92 130 148 136 200 126C252 136 308 130 362 111" stroke="#262931" stroke-opacity="0.34" stroke-width="1.2" stroke-linecap="round"/>
+
+  <path d="M52 152C104 174 152 182 200 176C248 182 296 174 348 152" stroke="#040507" stroke-opacity="0.44" stroke-width="4" stroke-linecap="round"/>
+  <path d="M54 155C104 176 152 184 200 178C248 184 296 176 346 155" stroke="#24272f" stroke-opacity="0.28" stroke-width="1.1" stroke-linecap="round"/>
+
+  <path d="M78 198C122 222 162 232 200 228C238 232 278 222 322 198" stroke="#030406" stroke-opacity="0.52" stroke-width="4" stroke-linecap="round"/>
+
+  <!-- Subtle bottom hem seam beneath chin -->
+  <path d="M88 220C124 252 162 262 200 262C238 262 276 252 312 220" stroke="#252830" stroke-opacity="0.42" stroke-width="1.5" stroke-dasharray="4 3"/>
+</svg>

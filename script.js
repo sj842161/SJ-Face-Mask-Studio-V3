@@ -602,6 +602,10 @@ class SJStudioApp {
   }
 
   selectMask(maskId, navigateTo = null) {
+    if (maskId) {
+      this.maskEngine.setVisible(true);
+      this._syncMaskVisUI?.();
+    }
     const mask = this.maskEngine.setActiveMask(maskId);
     const label = mask ? mask.name : 'None';
     document.getElementById('topbar-mask-label').textContent = label;
@@ -797,6 +801,114 @@ class SJStudioApp {
       this._syncMaskControlValues();
       this._refreshActiveCanvases();
       this.toast(`3D Head Yaw/Pitch Perspective ${next ? 'enabled' : 'disabled'}.`, 'info');
+    });
+
+    // Mask ON/OFF preview toggle (keeps selected mask & settings intact)
+    const maskToggleBtn = document.getElementById('btn-live-mask-toggle');
+    const syncMaskVisUI = () => {
+      const on = this.maskEngine.visible;
+      if (maskToggleBtn) {
+        maskToggleBtn.setAttribute('aria-pressed', String(on));
+        maskToggleBtn.textContent = on ? 'Mask: ON' : 'Mask: OFF';
+      }
+      const pjMask = document.getElementById('pj-btn-mask');
+      if (pjMask) {
+        pjMask.setAttribute('aria-pressed', String(on));
+        pjMask.textContent = on ? 'Mask: ON' : 'Mask: OFF';
+      }
+    };
+    this._syncMaskVisUI = syncMaskVisUI;
+    maskToggleBtn?.addEventListener('click', () => {
+      this.maskEngine.setVisible(!this.maskEngine.visible);
+      syncMaskVisUI();
+      this._refreshActiveCanvases();
+      this.toast(`Mask preview ${this.maskEngine.visible ? 'ON' : 'OFF'}.`, 'info');
+    });
+
+    // Quick custom PNG mask upload directly inside Live Studio
+    const qPngInput = document.getElementById('live-quick-png-input');
+    document.getElementById('btn-live-quick-png')?.addEventListener('click', () => qPngInput?.click());
+    qPngInput?.addEventListener('change', async () => {
+      const file = qPngInput.files?.[0];
+      qPngInput.value = '';
+      if (!file) return;
+      const check = this.maskEngine.validateMaskFile(file);
+      if (!check.ok) { this.toast(check.error, 'error'); return; }
+      try {
+        const dataUrl = await this.maskEngine.readFileAsDataURL(file);
+        const name = file.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ');
+        const saved = await this.maskEngine.saveCustomMask({ name, dataUrl });
+        this.maskEngine.setVisible(true);
+        syncMaskVisUI();
+        this.selectMask(saved.id);
+        this._updateDashboardStats();
+        this._updateStorageStats();
+        this.toast(`Uploaded & applied custom mask "${saved.name}".`, 'success');
+      } catch (err) {
+        this.toast(err.message, 'error');
+      }
+    });
+
+    // Pre-Join Camera & Mask Preview Modal
+    const pjDlg = document.getElementById('prejoin-dialog');
+    const pjCanvas = document.getElementById('prejoin-canvas');
+    const pjCtx = pjCanvas?.getContext('2d');
+    const pjEmpty = document.getElementById('prejoin-empty');
+    let pjRaf = null;
+
+    const renderPrejoin = () => {
+      if (!pjDlg?.open || !pjCtx) { pjRaf = null; return; }
+      pjRaf = requestAnimationFrame(renderPrejoin);
+      const hasFeed = this.camera.isActive || Boolean(this.livePhotoImg);
+      if (pjEmpty) pjEmpty.hidden = hasFeed;
+      const pjCamBtn = document.getElementById('pj-btn-cam');
+      if (pjCamBtn) pjCamBtn.textContent = this.camera.isActive ? 'Stop Camera' : 'Start Camera';
+      const pjMicBtn = document.getElementById('pj-btn-mic');
+      if (pjMicBtn) {
+        pjMicBtn.textContent = !this.camera.isMicActive()
+          ? 'Mic: Off'
+          : (this.camera.micMuted ? 'Mic: Muted' : 'Mic: On');
+      }
+      if (hasFeed) {
+        pjCtx.clearRect(0, 0, pjCanvas.width, pjCanvas.height);
+        pjCtx.drawImage(this.liveCanvas, 0, 0, pjCanvas.width, pjCanvas.height);
+      }
+    };
+
+    document.getElementById('btn-prejoin-preview')?.addEventListener('click', () => {
+      syncMaskVisUI();
+      if (pjDlg && !pjDlg.open) {
+        pjDlg.showModal?.();
+        if (!pjRaf) renderPrejoin();
+      }
+    });
+    document.getElementById('pj-btn-cam')?.addEventListener('click', () => {
+      if (this.camera.isActive) document.getElementById('btn-cam-stop')?.click();
+      else startCam('user');
+    });
+    document.getElementById('pj-btn-mic')?.addEventListener('click', () => {
+      document.getElementById('btn-mic-toggle')?.click();
+    });
+    document.getElementById('pj-btn-mask')?.addEventListener('click', () => {
+      maskToggleBtn?.click();
+    });
+    document.getElementById('pj-btn-ninja')?.addEventListener('click', () => {
+      this.maskEngine.setVisible(true);
+      syncMaskVisUI();
+      this.selectMask('matte-black-ninja-cloth');
+      this.toast('Matte Black Ninja Cloth mask applied (eyes visible).', 'success');
+    });
+    const closePj = () => {
+      if (pjRaf) { cancelAnimationFrame(pjRaf); pjRaf = null; }
+      if (pjDlg?.open) pjDlg.close();
+    };
+    document.getElementById('pj-btn-close')?.addEventListener('click', closePj);
+    document.getElementById('pj-btn-enter')?.addEventListener('click', () => {
+      closePj();
+      this.switchView('live');
+    });
+    pjDlg?.addEventListener('close', () => {
+      if (pjRaf) { cancelAnimationFrame(pjRaf); pjRaf = null; }
     });
 
     document.getElementById('btn-cam-stop').addEventListener('click', () => {

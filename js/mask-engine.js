@@ -17,6 +17,7 @@ export class MaskEngine {
     this.workCanvas = document.createElement('canvas');
     this.workCtx = this.workCanvas.getContext('2d');
     this.activeMaskId = this.builtInMasks[0]?.id ?? null;
+    this.visible = true;
     this.params = { ...APP_CONFIG.defaultMaskParams };
     this.perMaskParams = this._loadPerMaskParams();
     this.rememberPerMask = true;
@@ -146,6 +147,11 @@ export class MaskEngine {
       }
     }
     return mask;
+  }
+
+  setVisible(flag) {
+    this.visible = Boolean(flag);
+    return this.visible;
   }
 
   setParams(partial) {
@@ -297,12 +303,16 @@ export class MaskEngine {
       tctx.globalAlpha = 1;
     }
 
-    // Clip eye-blink & lip-sync strictly to the mask's own alpha channel so zero black boxes appear on edges
+    // Clip expression overlays strictly to the mask's own alpha channel
     if (p.expressionSync !== false && blendshapes) {
       tctx.save();
       tctx.globalCompositeOperation = 'source-atop';
       tctx.translate(tw / 2, th / 2);
-      this._drawExpressionOverlay(tctx, tw, th, blendshapes, p.tintColor || '#00e5ff', p.ledGlow, p.flipX);
+      if (p._maskStyle === 'cloth') {
+        this._drawClothSpeakingCrease(tctx, tw, th, blendshapes);
+      } else {
+        this._drawExpressionOverlay(tctx, tw, th, blendshapes, p.tintColor || '#00e5ff', p.ledGlow, p.flipX);
+      }
       tctx.restore();
     }
 
@@ -409,41 +419,108 @@ export class MaskEngine {
   }
 
   /**
+   * Realistic subtle fabric movement over the mouth when speaking on a plain matte-black cloth mask.
+   * Never draws glowing sci-fi bars or covers eyes.
+   */
+  _drawClothSpeakingCrease(ctx, drawW, drawH, bs) {
+    const lipOpen = Math.max(0, Math.min(1, bs.lipOpen ?? bs.jawOpen ?? 0));
+    if (lipOpen < 0.08) return;
+    ctx.save();
+    const my = drawH * 0.08;
+    const mw = drawW * (0.26 + lipOpen * 0.08);
+    const mh = drawH * (0.04 + lipOpen * 0.12);
+    const grad = ctx.createRadialGradient(0, my, 2, 0, my, Math.max(mw, mh));
+    grad.addColorStop(0, `rgba(48, 52, 60, ${(0.22 * lipOpen).toFixed(3)})`);
+    grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.ellipse(0, my, mw, mh, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  /**
    * Automatic dual-axis mask fit onto a detected face pose.
+   * - lower-face mode (matte-black Ninja cloth): spans strictly nose bridge (#6/#168) -> chin (#152), keeping eyes 100% open.
+   * - full-face mode: blends cheekbone/temple width with forehead (#10) -> chin (#152) height.
    */
   computeAutoFitSize(face, mask, img, sizeMultiplier = 1.0) {
     const aspect = img.naturalHeight / img.naturalWidth;
     const scaleFactor = mask.scaleFactor || 1.22;
 
-    // Width-driven fit from temple/cheekbone span
+    if (mask.anchorMode === 'lower-face') {
+      // Lower-face Ninja cloth: cover nose bridge (#6/#168) through chin (#152) without blocking eyes
+      const lowerH = this._getLowerFaceSpan(face).height;
+      const fitFromW = face.width * 1.14;
+      const fitFromH = (lowerH * 1.16) / Math.max(0.35, aspect);
+      const blendedW = fitFromW * 0.62 + fitFromH * 0.38;
+      // Preserve gentle size adjustment around 1.0 without over-expanding onto eyes
+      const effMult = 0.85 + (sizeMultiplier / 1.15) * 0.15 + (sizeMultiplier - 1.15) * 0.5;
+      const drawW = Math.max(24, blendedW * Math.max(0.55, effMult));
+      return { drawW, drawH: drawW * aspect };
+    }
+
     const fitFromW = face.width * scaleFactor;
-    // Height-driven fit from forehead-to-chin span (adds subtle crown/jaw coverage margin)
     const targetH = face.height * 1.16;
     const fitFromH = targetH / Math.max(0.35, aspect);
-
-    // Blend cleanly so neither tall nor wide faces clip or drift
     const blendedW = fitFromW * 0.58 + fitFromH * 0.42;
     const drawW = Math.max(24, blendedW * sizeMultiplier);
-    const drawH = drawW * aspect;
-    return { drawW, drawH };
+    return { drawW, drawH: drawW * aspect };
+  }
+
+  _getLowerFaceSpan(face) {
+    const w = face.canvasWidth;
+    const h = face.canvasHeight;
+    if (face.landmarks && w && h) {
+      // MediaPipe landmark #6 (upper nose bridge below eyes) & #152 (chin tip)
+      const bridge = face.landmarks[6] || face.landmarks[168];
+      const chin = face.landmarks[152];
+      if (bridge && chin) {
+        const bx = bridge.x * w;
+        const by = bridge.y * h;
+        const cx = chin.x * w;
+        const cy = chin.y * h;
+        const span = Math.max(16, Math.hypot(cx - bx, cy - by));
+        return {
+          anchorX: (bx + cx) * 0.5,
+          anchorY: (by + cy) * 0.5 + span * 0.04,
+          height: span,
+        };
+      }
+    }
+    // Fallback for synthetic calibration preview
+    return {
+      anchorX: face.cx,
+      anchorY: face.cy + face.height * 0.17,
+      height: face.height * 0.56,
+    };
   }
 
   drawMaskOnFace(ctx, face, overrides = {}) {
+    if (!this.visible && !overrides.forceVisible) return false;
     const mask = this.getActiveMask();
     if (!mask) return false;
     const img = this.imageCache.get(mask.id);
     if (!img || !img.complete || !img.naturalWidth || !img.naturalHeight) return false;
 
-    const p = { ...this.params, ...overrides };
+    const p = { ...this.params, ...overrides, _maskStyle: mask.maskStyle || 'neon' };
     const { drawW, drawH } = this.computeAutoFitSize(face, mask, img, Number(p.size) || 1.15);
 
     const yaw = Number(face.yaw) || 0;
     const pitch = Number(face.pitch) || 0;
-    const yawShiftX = p.perspective3D ? Math.sin(yaw) * face.width * 0.08 : 0;
-    const pitchShiftY = p.perspective3D ? Math.sin(pitch) * face.height * 0.05 : 0;
+    const isLowerFace = mask.anchorMode === 'lower-face';
+    const isCloth = mask.maskStyle === 'cloth';
+    const yawShiftX = p.perspective3D ? Math.sin(yaw) * face.width * (isLowerFace ? 0.06 : 0.08) : 0;
+    const pitchShiftY = p.perspective3D ? Math.sin(pitch) * face.height * (isLowerFace ? 0.03 : 0.05) : 0;
 
+    const lower = isLowerFace ? this._getLowerFaceSpan(face) : null;
+    const baseCx = lower ? lower.anchorX : face.cx;
+    const baseCy = lower ? lower.anchorY : face.cy;
+
+    // For lower-face cloth masks, ignore default -8px full-face nudge so top edge stays strictly below eyes
+    const userOffY = isLowerFace && Number(p.offsetY) === APP_CONFIG.defaultMaskParams.offsetY ? 0 : (Number(p.offsetY) || 0);
     const offsetX = (Number(p.offsetX) || 0) + (Number(p.horizontalAlign) || 0) + yawShiftX;
-    const offsetY = (Number(p.offsetY) || 0) + face.height * (mask.yOffsetFactor || -0.04) + pitchShiftY;
+    const offsetY = userOffY + (isLowerFace ? 0 : face.height * (mask.yOffsetFactor || -0.04)) + pitchShiftY;
     const rotation = (face.roll || 0) + ((Number(p.rotation) || 0) * Math.PI) / 180;
 
     const needsOffscreen =
@@ -459,7 +536,7 @@ export class MaskEngine {
     const holdAlpha = Math.max(0, Math.min(1, face.holdAlpha ?? 1));
 
     ctx.save();
-    ctx.translate(face.cx + offsetX, face.cy + offsetY);
+    ctx.translate(baseCx + offsetX, baseCy + offsetY);
     ctx.rotate(rotation);
     if (p.flipX) ctx.scale(-1, 1);
     ctx.globalAlpha = userAlpha * holdAlpha;
@@ -468,13 +545,19 @@ export class MaskEngine {
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = 'high';
 
-    // Glow applied cleanly with NO ctx.filter active (eliminates black rectangle artifact on Chrome/Android)
-    const glow = Number(p.ledGlow) || 0;
-    if (glow > 0) {
-      ctx.shadowColor = p.tintColor || '#00d9ff';
-      ctx.shadowBlur = Math.min(36, glow * 1.1);
+    // Matte cloth uses subtle realistic dark contact shadow; neon masks use electric LED glow
+    if (isCloth) {
+      ctx.shadowColor = 'rgba(0, 0, 0, 0.52)';
+      ctx.shadowBlur = 10;
+      ctx.shadowOffsetY = 3;
     } else {
-      ctx.shadowBlur = 0;
+      const glow = Number(p.ledGlow) || 0;
+      if (glow > 0) {
+        ctx.shadowColor = p.tintColor || '#00d9ff';
+        ctx.shadowBlur = Math.min(36, glow * 1.1);
+      } else {
+        ctx.shadowBlur = 0;
+      }
     }
 
     const effectiveYaw = p.flipX ? -yaw : yaw;
@@ -616,6 +699,10 @@ export class MaskEngine {
     ctx.stroke();
 
     ctx.setLineDash([4, 5]);
+    // Subtle eye silhouettes on guide so user can verify lower-face Ninja mask keeps eyes 100% visible
+    ctx.fillStyle = 'rgba(0, 229, 255, 0.35)';
+    ctx.beginPath(); ctx.ellipse(w / 2 - 38, h / 2 - 22, 16, 8, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(w / 2 + 38, h / 2 - 22, 16, 8, 0, 0, Math.PI * 2); ctx.fill();
     ctx.strokeStyle = 'rgba(0, 229, 255, 0.32)';
     ctx.beginPath();
     ctx.moveTo(w / 2 - 140, h / 2 - 22);
@@ -635,6 +722,6 @@ export class MaskEngine {
       yaw: 0,
       pitch: 0,
       holdAlpha: 1,
-    });
+    }, { forceVisible: true });
   }
 }

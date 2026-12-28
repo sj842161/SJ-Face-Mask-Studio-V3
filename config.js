@@ -186,6 +186,18 @@ export const APP_CONFIG = {
 
   builtInMasks: [
     {
+      id: 'matte-black-ninja-cloth',
+      name: 'Matte Black Ninja Cloth',
+      category: 'Tactical',
+      src: './assets/masks/matte-black-ninja-cloth.svg',
+      description: 'Plain matte-black woven cloth mask covering nose, mouth & chin. Keeps eyes 100% visible.',
+      recommendedGlow: 0,
+      scaleFactor: 1.12,
+      yOffsetFactor: 0.0,
+      anchorMode: 'lower-face',
+      maskStyle: 'cloth',
+    },
+    {
       id: 'sj-signature',
       name: 'SJ Signature Mask',
       category: 'Signature',

@@ -12,7 +12,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Orbitron:wght@600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="./style.css?v=3.3">
+  <link rel="stylesheet" href="./style.css?v=3.4">
 </head>
 <body>
   <div class="app-shell" id="app-shell">
@@ -165,7 +165,7 @@
           </div>
           <div class="stat-card">
             <span class="stat-label">Mask Library</span>
-            <strong class="stat-value" id="dash-mask-count">7 Built-in</strong>
+            <strong class="stat-value" id="dash-mask-count">8 Built-in</strong>
             <span class="stat-meta" id="dash-custom-mask-count">0 custom masks in IndexedDB</span>
           </div>
           <div class="stat-card">
@@ -307,6 +307,8 @@
                 <button class="btn btn-ghost btn-sm" id="btn-live-mesh" type="button" aria-pressed="false">Mesh</button>
                 <button class="btn btn-ghost btn-sm" id="btn-live-guides" type="button" aria-pressed="false">Guides</button>
                 <button class="btn btn-ghost btn-sm" id="btn-live-3d" type="button" aria-pressed="true" title="Toggle 3D Head Yaw/Pitch Perspective">3D Pose</button>
+                <button class="btn btn-ghost btn-sm" id="btn-live-mask-toggle" type="button" aria-pressed="true" title="Toggle mask ON/OFF preview">Mask: ON</button>
+                <button class="btn btn-secondary btn-sm" id="btn-prejoin-preview" type="button" title="Camera & Mask Preview before joining">Pre-Join Preview</button>
               </div>
             </div>
 
@@ -315,6 +317,8 @@
               <div class="panel-head-inline">
                 <h4>Quick Mask Switcher</h4>
                 <div class="inline-actions">
+                  <button class="btn-link" type="button" id="btn-live-quick-png">+ Upload PNG</button>
+                  <input type="file" id="live-quick-png-input" accept="image/png,image/webp,image/svg+xml" hidden>
                   <button class="btn-link" type="button" id="btn-live-clear-mask">No Mask</button>
                   <button class="btn-link" type="button" data-nav="gallery">Full Gallery →</button>
                 </div>
@@ -975,6 +979,33 @@
     </form>
   </dialog>
 
+  <!-- Pre-Join Camera & Mask Preview Dialog -->
+  <dialog class="studio-dialog prejoin-dialog" id="prejoin-dialog" aria-labelledby="prejoin-dialog-title">
+    <div class="dialog-inner">
+      <div class="panel-head-inline">
+        <h3 id="prejoin-dialog-title">Pre-Join Camera &amp; Mask Preview</h3>
+        <span class="badge-mini">Local Only</span>
+      </div>
+      <div class="prejoin-stage">
+        <canvas id="prejoin-canvas" width="640" height="360"></canvas>
+        <div class="prejoin-empty" id="prejoin-empty">
+          <p>Camera is currently off. Turn on your camera below to preview the Matte Black Ninja Mask before entering.</p>
+        </div>
+      </div>
+      <div class="prejoin-controls">
+        <button class="btn btn-primary btn-sm" type="button" id="pj-btn-cam">Start Camera</button>
+        <button class="btn btn-secondary btn-sm" type="button" id="pj-btn-mic">Mic: Off</button>
+        <button class="btn btn-ghost btn-sm" type="button" id="pj-btn-mask" aria-pressed="true">Mask: ON</button>
+        <button class="btn btn-secondary btn-sm" type="button" id="pj-btn-ninja">Matte Black Ninja</button>
+      </div>
+      <p class="privacy-micro" style="margin:0;">Privacy Protection: Video is processed locally in your browser. Unfiltered webcam feed is never sent or stored.</p>
+      <div class="dialog-actions">
+        <button class="btn btn-ghost" type="button" id="pj-btn-close">Close</button>
+        <button class="btn btn-primary" type="button" id="pj-btn-enter">Ready — Enter Live Studio</button>
+      </div>
+    </div>
+  </dialog>
+
   <!-- Keyboard Shortcuts Dialog -->
   <dialog class="studio-dialog" id="shortcuts-dialog" aria-labelledby="shortcuts-dialog-title">
     <form method="dialog" class="dialog-inner">
@@ -998,6 +1029,6 @@
   <!-- Toast Container -->
   <div class="toast-stack" id="toast-stack" aria-live="polite" aria-atomic="true"></div>
 
-  <script type="module" src="./script.js?v=3.3"></script>
+  <script type="module" src="./script.js?v=3.4"></script>
 </body>
 </html>
