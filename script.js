@@ -177,6 +177,7 @@ class SJStudioApp {
     this.livePhotoImg = null;
     this.liveLastFaces = [];
     this.liveLastDetectAt = 0;
+    this.lastLiveVideoTime = -1;
     this.liveFpsCounter = { frames: 0, lastAt: performance.now(), value: 0 };
     this.manualOverlay = false;
     this.liveRecordingSession = null;
@@ -538,6 +539,17 @@ class SJStudioApp {
         this._refreshActiveCanvases();
       });
       container.appendChild(p3dLabel);
+
+      const exprLabel = document.createElement('label');
+      exprLabel.className = 'toggle-row';
+      exprLabel.innerHTML = `<span>Eye Blink &amp; Lip Sync (Blendshapes)</span><input type="checkbox" data-mask-toggle="expressionSync" ${this.maskEngine.params.expressionSync !== false ? 'checked' : ''}>`;
+      exprLabel.querySelector('input').addEventListener('change', (e) => {
+        this.maskEngine.setParams({ expressionSync: e.target.checked });
+        saveJSON(APP_CONFIG.storage.maskParamsKey, this.maskEngine.params);
+        this._syncMaskControlValues();
+        this._refreshActiveCanvases();
+      });
+      container.appendChild(exprLabel);
     }
 
     document.getElementById('btn-reset-mask-live')?.addEventListener('click', () => this._resetMaskSettings());
@@ -689,7 +701,9 @@ class SJStudioApp {
     const startCam = async (facing = this.camera.facingMode, deviceId = null) => {
       this._hideBanner('live-status-banner');
       this.livePhotoImg = null;
+      this.lastLiveVideoTime = -1;
       this.liveTracker.reset();
+      this._resetExpressionDiagnostics();
 
       const res = await this.camera.start(facing, deviceId);
       if (!res.ok) {
@@ -740,8 +754,13 @@ class SJStudioApp {
       }
       this.camera.stop();
       this.livePhotoImg = null;
+      this.lastLiveVideoTime = -1;
+      this.liveLastFaces = [];
+      this.liveTracker.reset();
       this._stopLiveLoop();
+      this.liveCtx.setTransform(1, 0, 0, 1, 0, 0);
       this.liveCtx.clearRect(0, 0, this.liveCanvas.width, this.liveCanvas.height);
+      this._resetExpressionDiagnostics();
       document.getElementById('live-empty-state').hidden = false;
       document.getElementById('live-hud-faces').textContent = '0';
       document.getElementById('live-hud-fps').textContent = '0';
@@ -839,6 +858,8 @@ class SJStudioApp {
     }
     this.liveTracker.reset();
     this.liveLastFaces = [];
+    this.lastLiveVideoTime = -1;
+    this._resetExpressionDiagnostics();
     document.getElementById('diag-yaw').textContent = '0°';
     document.getElementById('diag-pitch').textContent = '0°';
     document.getElementById('diag-roll').textContent = '0°';
@@ -860,9 +881,10 @@ class SJStudioApp {
       this._renderLivePhotoFrame();
       const ok = await this.ensureAIInitialized(true);
       if (ok) {
-        const lm = await this.faceEngine.detectImage(img);
-        this.liveLastFaces = this.liveTracker.update(lm, this.liveCanvas.width, this.liveCanvas.height);
+        const { faceLandmarks, faceBlendshapes } = await this.faceEngine.detectImage(img);
+        this.liveLastFaces = this.liveTracker.update(faceLandmarks, this.liveCanvas.width, this.liveCanvas.height, performance.now(), faceBlendshapes, false);
         this._renderLivePhotoFrame();
+        this._updateLiveFaceDiagnostics(this.liveLastFaces[0]);
         document.getElementById('live-hud-faces').textContent = String(this.liveLastFaces.length);
         if (this.liveLastFaces.length > 0) {
           this.toast(`Detected ${this.liveLastFaces.length} face(s) using MediaPipe.`, 'success');
@@ -883,6 +905,11 @@ class SJStudioApp {
     const w = this.liveCanvas.width;
     const h = this.liveCanvas.height;
     const facesToDraw = this._getFacesOrManualPreview(w, h);
+    this.liveCtx.setTransform(1, 0, 0, 1, 0, 0);
+    this.liveCtx.globalAlpha = 1;
+    this.liveCtx.globalCompositeOperation = 'source-over';
+    this.liveCtx.filter = 'none';
+    this.liveCtx.shadowBlur = 0;
     this.liveCtx.clearRect(0, 0, w, h);
     this.effectsEngine.applyBackgroundBlurIfActive(
       this.liveCtx,
@@ -954,15 +981,19 @@ class SJStudioApp {
         document.getElementById('live-hud-fps').textContent = String(this.liveFpsCounter.value);
       }
 
-      // Real MediaPipe landmark detection
+      // Real MediaPipe landmark + blendshape detection on every new camera frame
       const minInterval = this.settings.mobilePerfMode ? 48 : 0;
-      if (this.faceEngine.isReady() && this.faceEngine.runningMode === 'VIDEO' && now - this.liveLastDetectAt >= minInterval) {
+      const curVideoTime = this.liveVideo.currentTime;
+      const isNewFrame = curVideoTime !== this.lastLiveVideoTime;
+      if (this.faceEngine.isReady() && this.faceEngine.runningMode === 'VIDEO' && isNewFrame && now - this.liveLastDetectAt >= minInterval) {
+        this.lastLiveVideoTime = curVideoTime;
         this.liveLastDetectAt = now;
-        const rawLandmarks = this.faceEngine.detectVideoFrame(this.liveVideo, now);
+        const { faceLandmarks, faceBlendshapes } = this.faceEngine.detectVideoFrame(this.liveVideo, now);
         const mirroredLandmarks = shouldMirror
-          ? rawLandmarks.map((face) => face.map((pt) => ({ ...pt, x: 1 - pt.x })))
-          : rawLandmarks;
-        this.liveLastFaces = this.liveTracker.update(mirroredLandmarks, w, h, now);
+          ? faceLandmarks.map((face) => face.map((pt) => ({ ...pt, x: 1 - pt.x })))
+          : faceLandmarks;
+        // Clear stale landmarks immediately & update mask at exact new position + blendshapes
+        this.liveLastFaces = this.liveTracker.update(mirroredLandmarks, w, h, now, faceBlendshapes, shouldMirror);
       }
 
       const drawCamFrame = (ctx) => {
@@ -976,6 +1007,12 @@ class SJStudioApp {
       };
 
       const facesToDraw = this._getFacesOrManualPreview(w, h);
+      // Hard-reset canvas state & clear previous frame completely before drawing new frame
+      this.liveCtx.setTransform(1, 0, 0, 1, 0, 0);
+      this.liveCtx.globalAlpha = 1;
+      this.liveCtx.globalCompositeOperation = 'source-over';
+      this.liveCtx.filter = 'none';
+      this.liveCtx.shadowBlur = 0;
       this.liveCtx.clearRect(0, 0, w, h);
       this.effectsEngine.applyBackgroundBlurIfActive(this.liveCtx, drawCamFrame, w, h, this.liveLastFaces);
       this.maskEngine.drawMasksOnFaces(this.liveCtx, facesToDraw);
@@ -997,12 +1034,7 @@ class SJStudioApp {
       document.getElementById('diag-latency').textContent = this.faceEngine.lastLatencyMs > 0 ? `${this.faceEngine.lastLatencyMs} ms` : '—';
 
       document.getElementById('live-hud-faces').textContent = String(this.liveLastFaces.length);
-      if (this.liveLastFaces[0]) {
-        const f = this.liveLastFaces[0];
-        document.getElementById('diag-yaw').textContent = `${Math.round((f.yaw * 180) / Math.PI)}°`;
-        document.getElementById('diag-pitch').textContent = `${Math.round((f.pitch * 180) / Math.PI)}°`;
-        document.getElementById('diag-roll').textContent = `${Math.round((f.roll * 180) / Math.PI)}°`;
-      }
+      this._updateLiveFaceDiagnostics(this.liveLastFaces[0] || null);
     };
     this.liveRaf = requestAnimationFrame(tick);
   }
@@ -1993,6 +2025,37 @@ class SJStudioApp {
   /* ==========================================================================
      V3 ULTIMATE Helpers (Themes, Shortcuts, Camera List, Export Checklist/History)
      ========================================================================== */
+  _resetExpressionDiagnostics() {
+    document.getElementById('diag-yaw').textContent = '0°';
+    document.getElementById('diag-pitch').textContent = '0°';
+    document.getElementById('diag-roll').textContent = '0°';
+    const b = document.getElementById('diag-blink');
+    const j = document.getElementById('diag-jaw');
+    const s = document.getElementById('diag-smile');
+    if (b) b.textContent = '0% / 0%';
+    if (j) j.textContent = '0%';
+    if (s) s.textContent = '0%';
+  }
+
+  _updateLiveFaceDiagnostics(face) {
+    if (!face) {
+      this._resetExpressionDiagnostics();
+      return;
+    }
+    document.getElementById('diag-yaw').textContent = `${Math.round((face.yaw * 180) / Math.PI)}°`;
+    document.getElementById('diag-pitch').textContent = `${Math.round((face.pitch * 180) / Math.PI)}°`;
+    document.getElementById('diag-roll').textContent = `${Math.round((face.roll * 180) / Math.PI)}°`;
+    const bs = face.blendshapes;
+    if (bs) {
+      const b = document.getElementById('diag-blink');
+      const j = document.getElementById('diag-jaw');
+      const s = document.getElementById('diag-smile');
+      if (b) b.textContent = `${Math.round(bs.eyeBlinkLeft * 100)}% / ${Math.round(bs.eyeBlinkRight * 100)}%`;
+      if (j) j.textContent = `${Math.round((bs.lipOpen ?? bs.jawOpen ?? 0) * 100)}%`;
+      if (s) s.textContent = `${Math.round((bs.mouthSmile ?? 0) * 100)}%`;
+    }
+  }
+
   _applyAccentTheme(theme) {
     if (!theme || theme === 'cyan') {
       document.documentElement.removeAttribute('data-accent');

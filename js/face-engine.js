@@ -1,6 +1,7 @@
 /**
  * Real AI Face Detection Engine powered by Google MediaPipe Face Landmarker.
- * No simulated face tracking: reports exact initialization/error states and real inference latency.
+ * Enables BOTH 478 face landmarks AND real 52-channel face blendshapes
+ * (eye blink, squint, jaw open, mouth funnel/pucker, smile) with zero simulation.
  */
 
 import { APP_CONFIG } from '../config.js';
@@ -78,7 +79,7 @@ export class FaceEngine {
             minFaceDetectionConfidence: 0.45,
             minFacePresenceConfidence: 0.45,
             minTrackingConfidence: 0.45,
-            outputFaceBlendshapes: false,
+            outputFaceBlendshapes: true,
             outputFacialTransformationMatrixes: false,
           });
           this.delegateUsed = delegate;
@@ -94,7 +95,7 @@ export class FaceEngine {
       }
 
       this.landmarker = created;
-      this._setStatus('ready', `${this.delegateUsed} • Max ${this.config.maxFaces} faces`);
+      this._setStatus('ready', `${this.delegateUsed} • Blendshapes • Max ${this.config.maxFaces}`);
       return true;
     } catch (err) {
       this.lastError = err;
@@ -121,15 +122,17 @@ export class FaceEngine {
   }
 
   /**
-   * Detect faces in a video frame (camera or HTMLVideoElement).
+   * Detect faces AND real blendshapes in a video frame (camera or HTMLVideoElement).
    * Strictly enforces monotonically increasing timestamps for MediaPipe VIDEO mode.
+   * Returns { faceLandmarks: Array, faceBlendshapes: Array }.
    */
   detectVideoFrame(videoEl, timestampMs = performance.now()) {
-    if (this.status !== 'ready' || !this.landmarker) return [];
+    const empty = { faceLandmarks: [], faceBlendshapes: [] };
+    if (this.status !== 'ready' || !this.landmarker) return empty;
     if (!videoEl || videoEl.readyState < 2 || !videoEl.videoWidth || !videoEl.videoHeight) {
-      return [];
+      return empty;
     }
-    if (this.runningMode !== 'VIDEO') return [];
+    if (this.runningMode !== 'VIDEO') return empty;
 
     let ts = Math.round(timestampMs);
     if (ts <= this.lastTimestampMs) {
@@ -141,27 +144,35 @@ export class FaceEngine {
       const t0 = performance.now();
       const result = this.landmarker.detectForVideo(videoEl, ts);
       this.lastLatencyMs = Math.round((performance.now() - t0) * 10) / 10;
-      return result?.faceLandmarks ?? [];
+      return {
+        faceLandmarks: result?.faceLandmarks ?? [],
+        faceBlendshapes: result?.faceBlendshapes ?? [],
+      };
     } catch (err) {
       console.warn('[FaceEngine] detectForVideo warning:', err);
-      return [];
+      return empty;
     }
   }
 
   /**
-   * Detect faces in a static image or canvas element.
+   * Detect faces AND real blendshapes in a static image or canvas element.
+   * Returns { faceLandmarks: Array, faceBlendshapes: Array }.
    */
   async detectImage(sourceEl) {
-    if (this.status !== 'ready' || !this.landmarker) return [];
+    const empty = { faceLandmarks: [], faceBlendshapes: [] };
+    if (this.status !== 'ready' || !this.landmarker) return empty;
     await this.ensureMode('IMAGE');
     try {
       const t0 = performance.now();
       const result = this.landmarker.detect(sourceEl);
       this.lastLatencyMs = Math.round((performance.now() - t0) * 10) / 10;
-      return result?.faceLandmarks ?? [];
+      return {
+        faceLandmarks: result?.faceLandmarks ?? [],
+        faceBlendshapes: result?.faceBlendshapes ?? [],
+      };
     } catch (err) {
       console.warn('[FaceEngine] detect image warning:', err);
-      return [];
+      return empty;
     }
   }
 

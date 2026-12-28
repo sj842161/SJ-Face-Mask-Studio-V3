@@ -313,8 +313,124 @@ export class MaskEngine {
     }
 
     ctx.drawImage(source, -drawW / 2, -drawH / 2, drawW, drawH);
+
+    // Real-time MediaPipe blendshape reactivity: eye blinking & lip-sync directly on the mask
+    if (p.expressionSync !== false && face.blendshapes) {
+      this._drawExpressionOverlay(ctx, drawW, drawH, face.blendshapes, p.tintColor || '#00e5ff', p.ledGlow, p.flipX);
+    }
+
     ctx.restore();
     return true;
+  }
+
+  /**
+   * Draw reactive eyelid blink shutters/neon slits and lip-sync vocal aperture
+   * using real MediaPipe blendshape scores inside mask-local coordinates.
+   */
+  _drawExpressionOverlay(ctx, drawW, drawH, bs, accentColor, ledGlow = 14, flipX = false) {
+    // When mask canvas scaleX is flipped (-1), flip L/R blink scores back so screen left stays left
+    const blinkL = Math.max(0, Math.min(1, flipX ? bs.eyeBlinkRight : bs.eyeBlinkLeft));
+    const blinkR = Math.max(0, Math.min(1, flipX ? bs.eyeBlinkLeft : bs.eyeBlinkRight));
+    const squintL = Math.max(0, Math.min(1, flipX ? bs.eyeSquintRight : bs.eyeSquintLeft));
+    const squintR = Math.max(0, Math.min(1, flipX ? bs.eyeSquintLeft : bs.eyeSquintRight));
+    const lipOpen = Math.max(0, Math.min(1, bs.lipOpen ?? bs.jawOpen ?? 0));
+    const funnel = Math.max(0, Math.min(1, bs.mouthFunnel ?? 0));
+    const pucker = Math.max(0, Math.min(1, bs.mouthPucker ?? 0));
+    const smile = Math.max(0, Math.min(1, bs.mouthSmile ?? 0));
+
+    ctx.save();
+    ctx.filter = 'none';
+    ctx.globalCompositeOperation = 'source-over';
+
+    // 1. Eye Blink Shutters + Neon Visor Slits (Left & Right independently)
+    const eyeY = -drawH * 0.102;
+    const eyeOffX = drawW * 0.165;
+    const eyeW = drawW * 0.21;
+    const eyeH = drawH * 0.088;
+
+    const renderEyeBlink = (cx, blink, squint) => {
+      const closure = Math.max(blink, squint * 0.38);
+      if (closure < 0.12) return;
+
+      const lidH = eyeH * Math.min(1, closure * 1.15);
+      // Dark obsidian upper/lower eyelids closing over mask eye socket
+      ctx.save();
+      ctx.beginPath();
+      ctx.roundRect(cx - eyeW / 2, eyeY - eyeH / 2, eyeW, eyeH, eyeH * 0.42);
+      ctx.clip();
+
+      ctx.shadowBlur = 0;
+      ctx.fillStyle = 'rgba(5, 8, 14, 0.94)';
+      ctx.fillRect(cx - eyeW / 2, eyeY - eyeH / 2, eyeW, lidH * 0.62);
+      ctx.fillRect(cx - eyeW / 2, eyeY + eyeH / 2 - lidH * 0.48, eyeW, lidH * 0.48);
+
+      // Glowing compressed neon slit line tracking eyelid closure
+      const slitGap = Math.max(2, eyeH * (1 - Math.min(0.96, closure)) * 0.8);
+      ctx.shadowColor = accentColor;
+      ctx.shadowBlur = Math.max(6, (Number(ledGlow) || 14) * (0.65 + closure * 0.55));
+      ctx.strokeStyle = accentColor;
+      ctx.lineWidth = Math.max(2, drawH * (0.006 + closure * 0.005));
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(cx - eyeW * 0.38, eyeY);
+      ctx.quadraticCurveTo(cx, eyeY + (closure > 0.72 ? slitGap * 0.3 : 0), cx + eyeW * 0.38, eyeY);
+      ctx.stroke();
+      ctx.restore();
+    };
+
+    renderEyeBlink(-eyeOffX, blinkL, squintL);
+    renderEyeBlink(eyeOffX, blinkR, squintR);
+
+    // 2. Lip-Sync / Speaking Mouth Aperture & Reactive Vocal Equalizer
+    if (lipOpen > 0.05 || funnel > 0.18 || pucker > 0.18 || smile > 0.2) {
+      const mouthY = drawH * 0.23;
+      const roundFactor = Math.max(pucker, funnel);
+      const mouthW = drawW * (0.25 + smile * 0.08 - roundFactor * 0.085);
+      const mouthH = Math.max(
+        drawH * 0.022,
+        drawH * (0.018 + lipOpen * 0.105 + roundFactor * 0.028)
+      );
+      const cornerLift = smile * drawH * 0.024;
+
+      // Dark contoured vocal aperture
+      ctx.save();
+      ctx.shadowBlur = 0;
+      ctx.fillStyle = 'rgba(4, 7, 13, 0.88)';
+      ctx.strokeStyle = accentColor;
+      ctx.lineWidth = Math.max(1.5, drawW * 0.0055);
+      ctx.beginPath();
+      ctx.moveTo(-mouthW / 2, mouthY - cornerLift);
+      ctx.quadraticCurveTo(0, mouthY - mouthH * 0.62, mouthW / 2, mouthY - cornerLift);
+      ctx.quadraticCurveTo(0, mouthY + mouthH * 0.72, -mouthW / 2, mouthY - cornerLift);
+      ctx.closePath();
+      ctx.fill();
+      ctx.shadowColor = accentColor;
+      ctx.shadowBlur = Math.max(6, (Number(ledGlow) || 14) * (0.5 + lipOpen * 0.75));
+      ctx.stroke();
+
+      // 7 animated voice/lip-sync equalizer bars inside aperture
+      const bars = 7;
+      const innerW = mouthW * 0.74;
+      const gap = innerW / bars;
+      const barW = Math.max(2, gap * 0.56);
+      const t = performance.now() / 75;
+      ctx.fillStyle = accentColor;
+
+      for (let i = 0; i < bars; i++) {
+        const distFromCenter = Math.abs(i - (bars - 1) / 2) / ((bars - 1) / 2);
+        const envelope = 1 - distFromCenter * 0.52;
+        const microWave = lipOpen > 0.08 ? 0.78 + 0.22 * Math.sin(t + i * 1.4) : 0.6;
+        const barH = Math.max(2, mouthH * 0.72 * envelope * (0.28 + lipOpen * 0.82) * microWave);
+        const bx = -innerW / 2 + i * gap + (gap - barW) / 2;
+        const by = mouthY - barH / 2;
+        ctx.beginPath();
+        ctx.roundRect(bx, by, barW, barH, barW * 0.45);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+
+    ctx.restore();
   }
 
   drawMasksOnFaces(ctx, faces) {

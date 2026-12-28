@@ -1,6 +1,8 @@
 /**
- * Face Tracking, One-Euro Adaptive Filtering, Multi-Face Association & Geometry Module
- * Eliminates jitter when holding still while staying ultra-responsive during fast head turns.
+ * Face Tracking, One-Euro Adaptive Filtering, Real Blendshapes & Multi-Face Association
+ * - Immediately clears stale landmarks when a face leaves the frame (zero ghosting).
+ * - Smoothly filters pose with a One-Euro filter and extracts real eye-blink & lip-sync blendshapes.
+ * - Swaps Left/Right expression scores cleanly when front camera mirroring is enabled.
  */
 
 // Key canonical MediaPipe Face Mesh contour indices
@@ -15,6 +17,74 @@ export const LEFT_BROW_INDICES = [70, 63, 105, 66, 107];
 export const RIGHT_BROW_INDICES = [336, 296, 334, 293, 300];
 export const NOSE_BRIDGE_INDICES = [168, 6, 197, 195, 5, 4, 1];
 export const LIPS_OUTER_INDICES = [61, 146, 91, 181, 84, 17, 314, 405, 321, 375, 291, 409, 270, 269, 267, 0, 37, 39, 40, 185];
+
+const DEFAULT_BLENDSHAPES = {
+  eyeBlinkLeft: 0,
+  eyeBlinkRight: 0,
+  eyeSquintLeft: 0,
+  eyeSquintRight: 0,
+  jawOpen: 0,
+  mouthClose: 0,
+  mouthFunnel: 0,
+  mouthPucker: 0,
+  mouthSmileLeft: 0,
+  mouthSmileRight: 0,
+  mouthStretchLeft: 0,
+  mouthStretchRight: 0,
+  mouthSmile: 0,
+  lipOpen: 0,
+};
+
+/**
+ * Extract normalized eye & lip expression scores from a MediaPipe faceBlendshapes entry.
+ * When mirrored=true (front camera), Left/Right categories are swapped so screen space matches the user.
+ */
+export function extractBlendshapes(rawBlendshapeEntry, mirrored = false) {
+  const categories = rawBlendshapeEntry?.categories;
+  if (!categories || !categories.length) {
+    return { ...DEFAULT_BLENDSHAPES };
+  }
+
+  const map = Object.create(null);
+  for (const cat of categories) {
+    map[cat.categoryName] = Math.max(0, Math.min(1, Number(cat.score) || 0));
+  }
+
+  const bL = mirrored ? (map.eyeBlinkRight ?? 0) : (map.eyeBlinkLeft ?? 0);
+  const bR = mirrored ? (map.eyeBlinkLeft ?? 0) : (map.eyeBlinkRight ?? 0);
+  const sL = mirrored ? (map.eyeSquintRight ?? 0) : (map.eyeSquintLeft ?? 0);
+  const sR = mirrored ? (map.eyeSquintLeft ?? 0) : (map.eyeSquintRight ?? 0);
+  const smL = mirrored ? (map.mouthSmileRight ?? 0) : (map.mouthSmileLeft ?? 0);
+  const smR = mirrored ? (map.mouthSmileLeft ?? 0) : (map.mouthSmileRight ?? 0);
+  const stL = mirrored ? (map.mouthStretchRight ?? 0) : (map.mouthStretchLeft ?? 0);
+  const stR = mirrored ? (map.mouthStretchLeft ?? 0) : (map.mouthStretchRight ?? 0);
+
+  const jawOpen = map.jawOpen ?? 0;
+  const mouthClose = map.mouthClose ?? 0;
+  const mouthFunnel = map.mouthFunnel ?? 0;
+  const mouthPucker = map.mouthPucker ?? 0;
+
+  // Net visible lip opening (accounts for jawOpen partially offset by mouthClose)
+  const lipOpen = Math.max(0, Math.min(1, jawOpen - mouthClose * 0.45 + mouthFunnel * 0.15));
+  const mouthSmile = (smL + smR) * 0.5;
+
+  return {
+    eyeBlinkLeft: bL,
+    eyeBlinkRight: bR,
+    eyeSquintLeft: sL,
+    eyeSquintRight: sR,
+    jawOpen,
+    mouthClose,
+    mouthFunnel,
+    mouthPucker,
+    mouthSmileLeft: smL,
+    mouthSmileRight: smR,
+    mouthStretchLeft: stL,
+    mouthStretchRight: stR,
+    mouthSmile,
+    lipOpen,
+  };
+}
 
 /**
  * True One-Euro Filter (Casiez et al., CHI 2012) for smooth, low-latency tracking.
@@ -67,11 +137,10 @@ export class FaceTracker {
     this.smoothing = smoothing;
     this.tracks = new Map(); // id -> tracked face + OneEuro filters
     this.nextId = 1;
-    this.maxMissedFrames = 5;
+    this.maxMissedFrames = 2; // ID memory only; stale landmarks are NOT drawn when missed
   }
 
   _getFilterParams() {
-    // smoothing: 0 (snappy raw) -> 0.92 (ultra steady)
     const s = Math.max(0, Math.min(0.95, this.smoothing));
     const minCutoff = 0.55 + (1 - s) * 5.2;
     const beta = 0.008 + (1 - s) * 0.09;
@@ -93,9 +162,6 @@ export class FaceTracker {
     this.nextId = 1;
   }
 
-  /**
-   * Compute geometry & pose angles from a single face's normalized landmarks.
-   */
   computePose(landmarks, width, height) {
     const px = (idx) => ({
       x: landmarks[idx].x * width,
@@ -161,17 +227,35 @@ export class FaceTracker {
     };
   }
 
+  _smoothBlendshapes(prevBs, nextBs) {
+    if (!prevBs) return nextBs;
+    // Fast response alpha (0.62) keeps blinks & rapid speech crisp without micro-jitter
+    const a = 0.62;
+    const out = {};
+    for (const k of Object.keys(DEFAULT_BLENDSHAPES)) {
+      const p = prevBs[k] ?? 0;
+      const n = nextBs[k] ?? 0;
+      out[k] = p + (n - p) * a;
+    }
+    return out;
+  }
+
   /**
-   * Associate detected faces with persistent tracks and apply One-Euro adaptive filtering.
+   * Associate detected faces with persistent tracks, apply One-Euro adaptive filtering
+   * on pose + snappy smoothing on real MediaPipe blendshapes.
+   * NOTE: Returns ONLY faces detected in the CURRENT frame so old landmarks never ghost.
    */
-  update(landmarksList, width, height, timestampMs = performance.now()) {
+  update(landmarksList, width, height, timestampMs = performance.now(), blendshapesList = [], mirrored = false) {
     const tsSec = timestampMs / 1000;
-    const poses = (landmarksList || []).map((lm) => this.computePose(lm, width, height));
+    const poses = (landmarksList || []).map((lm, idx) => ({
+      pose: this.computePose(lm, width, height),
+      blendshapes: extractBlendshapes(blendshapesList?.[idx], mirrored),
+    }));
     const landmarkAlpha = 1 - this.smoothing;
     const matchedTrackIds = new Set();
     const results = [];
 
-    for (const pose of poses) {
+    for (const { pose, blendshapes } of poses) {
       let bestId = null;
       let bestDist = Infinity;
       const maxMatchDist = Math.max(95, pose.width * 0.92);
@@ -198,6 +282,7 @@ export class FaceTracker {
           roll: filters.roll.filter(pose.roll, tsSec),
           yaw: filters.yaw.filter(pose.yaw, tsSec),
           pitch: filters.pitch.filter(pose.pitch, tsSec),
+          blendshapes,
           missed: 0,
           _filters: filters,
         };
@@ -208,7 +293,6 @@ export class FaceTracker {
         const prev = this.tracks.get(bestId);
         const f = prev._filters || this._createFilterBank();
 
-        // Unwrap roll relative to previous value so head tilts past ±π never jump
         let targetRoll = pose.roll;
         const prevRoll = prev.roll;
         while (targetRoll - prevRoll > Math.PI) targetRoll -= Math.PI * 2;
@@ -236,6 +320,7 @@ export class FaceTracker {
           rightEyeOuter: pose.rightEyeOuter,
           noseTip: pose.noseTip,
           landmarks: smoothedLandmarks,
+          blendshapes: this._smoothBlendshapes(prev.blendshapes, blendshapes),
           canvasWidth: width,
           canvasHeight: height,
           missed: 0,
@@ -247,14 +332,12 @@ export class FaceTracker {
       }
     }
 
-    // Briefly hold unmatched tracks to bridge momentary occlusions smoothly
+    // Prune stale tracks immediately from rendered results; keep briefly only for ID continuity
     for (const [id, track] of this.tracks.entries()) {
       if (!matchedTrackIds.has(id)) {
         track.missed += 1;
         if (track.missed > this.maxMissedFrames) {
           this.tracks.delete(id);
-        } else if (track.missed <= 2 && poses.length === 0) {
-          results.push(track);
         }
       }
     }
@@ -297,7 +380,8 @@ export class FaceTracker {
         ctx.fillStyle = 'rgba(0, 229, 255, 0.94)';
         ctx.font = '600 12px "JetBrains Mono", monospace';
         const yawDeg = Math.round((face.yaw * 180) / Math.PI);
-        ctx.fillText(`FACE #${face.id}  YAW ${yawDeg}°`, -face.width * 0.54, -face.height * 0.54 - 7);
+        const lipPct = Math.round((face.blendshapes?.lipOpen ?? 0) * 100);
+        ctx.fillText(`FACE #${face.id}  YAW ${yawDeg}°  LIP ${lipPct}%`, -face.width * 0.54, -face.height * 0.54 - 7);
         ctx.restore();
       }
 
@@ -332,9 +416,6 @@ export class FaceTracker {
   }
 }
 
-/**
- * Create a canvas path matching a detected face's oval contour (for background blur masking).
- */
 export function traceFaceOvalPath(ctx, face, expandRatio = 1.12) {
   if (!face?.landmarks) return false;
   const w = face.canvasWidth;

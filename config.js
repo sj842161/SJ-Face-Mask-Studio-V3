@@ -69,6 +69,7 @@ export const APP_CONFIG = {
     flipX: false,
     blendMode: 'source-over',
     perspective3D: true,
+    expressionSync: true,
   },
 
   maskBlendModes: [

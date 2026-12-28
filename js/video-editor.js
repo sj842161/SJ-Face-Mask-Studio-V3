@@ -34,6 +34,7 @@ export class VideoEditor {
     this.compareSplit = 0.5;
     this.lastFaces = [];
     this.lastDetectAt = 0;
+    this.lastVideoTime = -1;
 
     this.onMetaChange = deps.onMetaChange ?? (() => {});
     this.onFrameStats = deps.onFrameStats ?? (() => {});
@@ -260,10 +261,14 @@ export class VideoEditor {
     const minInterval = settings.mobilePerfMode ? 45 : 0;
 
     if (this.faceEngine.isReady() && this.faceEngine.runningMode === 'VIDEO') {
-      if (now - this.lastDetectAt >= minInterval || this.isExporting) {
+      const curTime = this.videoEl.currentTime;
+      const isNewFrame = curTime !== this.lastVideoTime;
+      if (isNewFrame && (now - this.lastDetectAt >= minInterval || this.isExporting)) {
+        this.lastVideoTime = curTime;
         this.lastDetectAt = now;
-        const landmarks = this.faceEngine.detectVideoFrame(this.videoEl, now);
-        this.lastFaces = this.tracker.update(landmarks, w, h, now);
+        const { faceLandmarks, faceBlendshapes } = this.faceEngine.detectVideoFrame(this.videoEl, now);
+        // Replace old frame landmarks immediately (no stale ghost tracks when face moves or exits)
+        this.lastFaces = this.tracker.update(faceLandmarks, w, h, now, faceBlendshapes, false);
       }
       trackState = this.lastFaces.length > 0 ? 'Tracking' : 'Scanning';
     } else if (this.faceEngine.status === 'loading') {
@@ -280,6 +285,12 @@ export class VideoEditor {
       this.rawCtx.drawImage(this.videoEl, 0, 0, w, h);
     }
 
+    // Hard reset canvas transform/state and clear previous frame completely before redrawing
+    this.ctx.setTransform(1, 0, 0, 1, 0, 0);
+    this.ctx.globalAlpha = 1;
+    this.ctx.globalCompositeOperation = 'source-over';
+    this.ctx.filter = 'none';
+    this.ctx.shadowBlur = 0;
     this.ctx.clearRect(0, 0, w, h);
     this.effectsEngine.applyBackgroundBlurIfActive(this.ctx, drawSource, w, h, this.lastFaces);
     this.maskEngine.drawMasksOnFaces(this.ctx, this.lastFaces);
@@ -332,6 +343,7 @@ export class VideoEditor {
     if (forceDetect && this.faceEngine.isReady()) {
       await this.faceEngine.ensureMode('VIDEO');
       this.lastDetectAt = 0;
+      this.lastVideoTime = -1;
     }
     this.renderFrameNow();
     this.timeline.setCurrentTime(this.videoEl.currentTime);
