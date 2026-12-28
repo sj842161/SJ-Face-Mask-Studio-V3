@@ -437,11 +437,10 @@ export class MaskEngine {
     const p = { ...this.params, ...overrides };
     const { drawW, drawH } = this.computeAutoFitSize(face, mask, img, Number(p.size) || 1.15);
 
-    // Perspective-aware head pose foreshortening
-    const yawFactor = p.perspective3D ? Math.max(0.58, Math.cos((face.yaw || 0) * 0.68)) : 1;
-    const pitchFactor = p.perspective3D ? Math.max(0.76, Math.cos((face.pitch || 0) * 0.48)) : 1;
-    const yawShiftX = p.perspective3D ? Math.sin(face.yaw || 0) * face.width * 0.08 : 0;
-    const pitchShiftY = p.perspective3D ? Math.sin(face.pitch || 0) * face.height * 0.05 : 0;
+    const yaw = Number(face.yaw) || 0;
+    const pitch = Number(face.pitch) || 0;
+    const yawShiftX = p.perspective3D ? Math.sin(yaw) * face.width * 0.08 : 0;
+    const pitchShiftY = p.perspective3D ? Math.sin(pitch) * face.height * 0.05 : 0;
 
     const offsetX = (Number(p.offsetX) || 0) + (Number(p.horizontalAlign) || 0) + yawShiftX;
     const offsetY = (Number(p.offsetY) || 0) + face.height * (mask.yOffsetFactor || -0.04) + pitchShiftY;
@@ -462,7 +461,7 @@ export class MaskEngine {
     ctx.save();
     ctx.translate(face.cx + offsetX, face.cy + offsetY);
     ctx.rotate(rotation);
-    ctx.scale((p.flipX ? -1 : 1) * yawFactor, pitchFactor);
+    if (p.flipX) ctx.scale(-1, 1);
     ctx.globalAlpha = userAlpha * holdAlpha;
     ctx.globalCompositeOperation = p.blendMode || 'source-over';
     ctx.filter = 'none';
@@ -478,9 +477,72 @@ export class MaskEngine {
       ctx.shadowBlur = 0;
     }
 
-    ctx.drawImage(source, -drawW / 2, -drawH / 2, drawW, drawH);
+    const effectiveYaw = p.flipX ? -yaw : yaw;
+    if (p.perspective3D && (Math.abs(effectiveYaw) > 0.04 || Math.abs(pitch) > 0.04)) {
+      this._drawPerspectiveMask(ctx, source, drawW, drawH, effectiveYaw, pitch);
+    } else {
+      ctx.drawImage(source, -drawW / 2, -drawH / 2, drawW, drawH);
+    }
+
     ctx.restore();
     return true;
+  }
+
+  /**
+   * 12-strip pseudo-3D cylindrical perspective mesh warp driven by real MediaPipe yaw & pitch.
+   * Near side expands gently, far side foreshortens and wraps smoothly around cheekbone depth.
+   */
+  _drawPerspectiveMask(ctx, source, drawW, drawH, yawRad, pitchRad) {
+    const srcW = source.naturalWidth || source.width;
+    const srcH = source.naturalHeight || source.height;
+    if (!srcW || !srcH) return;
+
+    const yaw = Math.max(-0.98, Math.min(0.98, yawRad));
+    const pitch = Math.max(-0.75, Math.min(0.75, pitchRad));
+    const strips = 12;
+    const cosY = Math.cos(yaw * 0.72);
+    const sinY = Math.sin(yaw * 0.72);
+    const pitchScaleY = Math.max(0.74, Math.cos(pitch * 0.52));
+
+    // Precompute projected X & local perspective height factor at each strip boundary
+    const halfW = drawW * 0.5;
+    const curveRadius = drawW * 0.34;
+    const projX = new Array(strips + 1);
+    const depthScale = new Array(strips + 1);
+
+    for (let i = 0; i <= strips; i++) {
+      const u = i / strips; // 0..1
+      const theta = (u - 0.5) * Math.PI * 0.62; // Curved face arc
+      const lx = Math.sin(theta) * halfW / Math.sin(Math.PI * 0.31);
+      const lz = (Math.cos(theta) - Math.cos(Math.PI * 0.31)) * curveRadius;
+
+      // Rotate around Y-axis by real head yaw
+      const rx = lx * cosY + lz * sinY;
+      const rz = -lx * sinY + lz * cosY;
+
+      const persp = 1 / Math.max(0.55, 1 - rz / (drawW * 2.15));
+      projX[i] = rx * persp;
+      // Combine yaw depth scale with subtle pitch keystone offset
+      depthScale[i] = Math.max(0.68, Math.min(1.24, persp)) * pitchScaleY;
+    }
+
+    const pitchSkewY = Math.sin(pitch) * drawH * 0.08;
+
+    for (let i = 0; i < strips; i++) {
+      const sx = (i / strips) * srcW;
+      const sw = srcW / strips;
+      const dx = projX[i];
+      const dw = projX[i + 1] - projX[i];
+      if (dw <= 0.1) continue;
+
+      const avgScale = (depthScale[i] + depthScale[i + 1]) * 0.5;
+      const dh = drawH * avgScale;
+      const centerCurveY = (1 - Math.abs((i + 0.5) / strips - 0.5) * 2) * pitchSkewY;
+      const dy = -dh / 2 + centerCurveY;
+
+      // 1.2px horizontal overlap eliminates hairline seams between adjacent perspective strips
+      ctx.drawImage(source, sx, 0, sw, srcH, dx - 0.6, dy, dw + 1.2, dh);
+    }
   }
 
   drawMasksOnFaces(ctx, faces) {

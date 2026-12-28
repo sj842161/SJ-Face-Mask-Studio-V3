@@ -266,9 +266,9 @@ export class VideoEditor {
       if (isNewFrame && (now - this.lastDetectAt >= minInterval || this.isExporting)) {
         this.lastVideoTime = curTime;
         this.lastDetectAt = now;
-        const { faceLandmarks, faceBlendshapes } = this.faceEngine.detectVideoFrame(this.videoEl, now);
-        // Replace old frame landmarks immediately (no stale ghost tracks when face moves or exits)
-        this.lastFaces = this.tracker.update(faceLandmarks, w, h, now, faceBlendshapes, false);
+        const { faceLandmarks, faceBlendshapes, facialTransformationMatrixes } = this.faceEngine.detectVideoFrame(this.videoEl, now);
+        // Replace old frame landmarks immediately & feed true 3D transformation matrices
+        this.lastFaces = this.tracker.update(faceLandmarks, w, h, now, faceBlendshapes, false, facialTransformationMatrixes);
       }
       trackState = this.lastFaces.length > 0 ? 'Tracking' : 'Scanning';
     } else if (this.faceEngine.status === 'loading') {

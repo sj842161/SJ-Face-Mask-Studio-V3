@@ -220,6 +220,7 @@ class SJStudioApp {
     document.getElementById('btn-live-landmarks')?.setAttribute('aria-pressed', String(Boolean(this.settings.showLandmarks)));
     document.getElementById('btn-live-mesh')?.setAttribute('aria-pressed', String(Boolean(this.settings.showMeshWireframe)));
     document.getElementById('btn-live-guides')?.setAttribute('aria-pressed', String(Boolean(this.settings.showCameraGuides)));
+    document.getElementById('btn-live-3d')?.setAttribute('aria-pressed', String(this.maskEngine.params.perspective3D !== false));
 
     this._populateMicDevices();
     window.addEventListener('beforeunload', () => {
@@ -589,6 +590,7 @@ class SJStudioApp {
     document.querySelectorAll('[data-mask-toggle]').forEach((el) => {
       el.checked = Boolean(this.maskEngine.params[el.dataset.maskToggle]);
     });
+    document.getElementById('btn-live-3d')?.setAttribute('aria-pressed', String(this.maskEngine.params.perspective3D !== false));
   }
 
   _resetMaskSettings() {
@@ -787,6 +789,15 @@ class SJStudioApp {
       saveJSON(APP_CONFIG.storage.settingsKey, this.settings);
       this._refreshActiveCanvases();
     });
+    const pose3dBtn = document.getElementById('btn-live-3d');
+    pose3dBtn?.addEventListener('click', () => {
+      const next = this.maskEngine.params.perspective3D === false;
+      this.maskEngine.setParams({ perspective3D: next });
+      saveJSON(APP_CONFIG.storage.maskParamsKey, this.maskEngine.params);
+      this._syncMaskControlValues();
+      this._refreshActiveCanvases();
+      this.toast(`3D Head Yaw/Pitch Perspective ${next ? 'enabled' : 'disabled'}.`, 'info');
+    });
 
     document.getElementById('btn-cam-stop').addEventListener('click', () => {
       if (this.liveRecordingSession) {
@@ -965,8 +976,8 @@ class SJStudioApp {
       this._renderLivePhotoFrame();
       const ok = await this.ensureAIInitialized(true);
       if (ok) {
-        const { faceLandmarks, faceBlendshapes } = await this.faceEngine.detectImage(img);
-        this.liveLastFaces = this.liveTracker.update(faceLandmarks, this.liveCanvas.width, this.liveCanvas.height, performance.now(), faceBlendshapes, false);
+        const { faceLandmarks, faceBlendshapes, facialTransformationMatrixes } = await this.faceEngine.detectImage(img);
+        this.liveLastFaces = this.liveTracker.update(faceLandmarks, this.liveCanvas.width, this.liveCanvas.height, performance.now(), faceBlendshapes, false, facialTransformationMatrixes);
         this._renderLivePhotoFrame();
         this._updateLiveFaceDiagnostics(this.liveLastFaces[0]);
         document.getElementById('live-hud-faces').textContent = String(this.liveLastFaces.length);
@@ -1096,12 +1107,12 @@ class SJStudioApp {
       if (this.faceEngine.isReady() && this.faceEngine.runningMode === 'VIDEO' && isNewFrame && now - this.liveLastDetectAt >= minInterval) {
         this.lastLiveVideoTime = curVideoTime;
         this.liveLastDetectAt = now;
-        const { faceLandmarks, faceBlendshapes } = this.faceEngine.detectVideoFrame(this.liveVideo, now);
+        const { faceLandmarks, faceBlendshapes, facialTransformationMatrixes } = this.faceEngine.detectVideoFrame(this.liveVideo, now);
         const mirroredLandmarks = shouldMirror
           ? faceLandmarks.map((face) => face.map((pt) => ({ ...pt, x: 1 - pt.x })))
           : faceLandmarks;
-        // Clear stale landmarks immediately & update mask at exact new position + blendshapes
-        this.liveLastFaces = this.liveTracker.update(mirroredLandmarks, w, h, now, faceBlendshapes, shouldMirror);
+        // Feed real 3D transformation matrices + blendshapes + landmarks into tracker
+        this.liveLastFaces = this.liveTracker.update(mirroredLandmarks, w, h, now, faceBlendshapes, shouldMirror, facialTransformationMatrixes);
       }
 
       const drawCamFrame = (ctx) => {
@@ -2157,6 +2168,8 @@ class SJStudioApp {
     if (b) b.textContent = '0% / 0%';
     if (j) j.textContent = '0%';
     if (s) s.textContent = '0%';
+    const ps = document.getElementById('diag-pose-src');
+    if (ps) ps.textContent = '—';
   }
 
   _updateLiveFaceDiagnostics(face) {
@@ -2167,6 +2180,8 @@ class SJStudioApp {
     document.getElementById('diag-yaw').textContent = `${Math.round((face.yaw * 180) / Math.PI)}°`;
     document.getElementById('diag-pitch').textContent = `${Math.round((face.pitch * 180) / Math.PI)}°`;
     document.getElementById('diag-roll').textContent = `${Math.round((face.roll * 180) / Math.PI)}°`;
+    const ps = document.getElementById('diag-pose-src');
+    if (ps) ps.textContent = face.poseSource || 'Landmark Fit';
     const bs = face.blendshapes;
     if (bs) {
       const b = document.getElementById('diag-blink');

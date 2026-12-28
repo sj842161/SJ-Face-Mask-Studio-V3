@@ -83,6 +83,39 @@ export function extractBlendshapes(rawBlendshapeEntry, mirrored = false) {
   };
 }
 
+/**
+ * Extract true 3D head Euler angles (yaw, pitch, roll in radians) from MediaPipe's
+ * 4x4 column-major facialTransformationMatrixes entry.
+ * Automatically flips yaw & roll sign when front-camera mirroring is enabled.
+ */
+export function extractEulerFromMatrix(matrixEntry, mirrored = false) {
+  const m = matrixEntry?.data;
+  if (!m || m.length < 11) return null;
+
+  // Column-major 3x3 rotation block (MediaPipe right-handed: +X right, +Y up, +Z toward viewer)
+  const r00 = m[0];
+  const r10 = m[1];
+  const r02 = m[8];
+  const r12 = m[9];
+  const r22 = m[10];
+
+  // Looking down => +pitch, turning head right => +yaw, tilting right => +roll (screen coords)
+  let pitch = Math.asin(-Math.max(-1, Math.min(1, r12)));
+  let yaw = Math.atan2(r02, r22);
+  let roll = -Math.atan2(r10, r00);
+
+  if (mirrored) {
+    yaw = -yaw;
+    roll = -roll;
+  }
+
+  return {
+    yaw: Math.max(-1.05, Math.min(1.05, yaw)),
+    pitch: Math.max(-0.82, Math.min(0.82, pitch)),
+    roll: Math.max(-Math.PI, Math.min(Math.PI, roll)),
+  };
+}
+
 class OneEuroFilter {
   constructor(minCutoff = 1.2, beta = 0.02, dCutoff = 1.0) {
     this.minCutoff = minCutoff;
@@ -259,14 +292,26 @@ export class FaceTracker {
    * and spike clamping, gracefully hold brief occlusions (<= holdFrames) with smooth fade,
    * and automatically reacquire returning faces.
    */
-  update(landmarksList, width, height, timestampMs = performance.now(), blendshapesList = [], mirrored = false) {
+  update(landmarksList, width, height, timestampMs = performance.now(), blendshapesList = [], mirrored = false, matricesList = []) {
     const tsSec = timestampMs / 1000;
     const poses = (landmarksList || [])
       .filter((lm) => Array.isArray(lm) && lm.length >= 300)
-      .map((lm, idx) => ({
-        pose: this.computePose(lm, width, height),
-        blendshapes: extractBlendshapes(blendshapesList?.[idx], mirrored),
-      }));
+      .map((lm, idx) => {
+        const base = this.computePose(lm, width, height);
+        const euler = extractEulerFromMatrix(matricesList?.[idx], mirrored);
+        if (euler) {
+          base.yaw = euler.yaw;
+          base.pitch = euler.pitch;
+          base.roll = euler.roll;
+          base.poseSource = '3D Matrix';
+        } else {
+          base.poseSource = 'Landmark Fit';
+        }
+        return {
+          pose: base,
+          blendshapes: extractBlendshapes(blendshapesList?.[idx], mirrored),
+        };
+      });
 
     const landmarkAlpha = 1 - this.smoothing;
     const matchedTrackIds = new Set();
@@ -344,6 +389,7 @@ export class FaceTracker {
           roll: f.roll.filter(targetRoll, tsSec),
           yaw: f.yaw.filter(pose.yaw, tsSec),
           pitch: f.pitch.filter(pose.pitch, tsSec),
+          poseSource: pose.poseSource,
           forehead: pose.forehead,
           chin: pose.chin,
           eyeMid: pose.eyeMid,
