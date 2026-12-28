@@ -1,8 +1,10 @@
 /**
  * Mask Engine & IndexedDB Custom Mask Store
- * Renders built-in SVG masks & user-uploaded transparent PNG/WebP/SVG masks
- * aligned accurately to real MediaPipe facial landmarks.
- * Supports per-mask saved calibration, blend modes, and transparent PNG mask export.
+ * - True dual-axis automatic face fitting (width + forehead-to-chin height).
+ * - Perspective-aware yaw/pitch scaling & rotation.
+ * - Alpha-safe offscreen compositing (zero black edge fringes, zero transparency bugs).
+ * - Clips reactive blink & lip-sync overlays strictly inside the mask alpha channel.
+ * - Avoids combining CSS canvas filters with shadowBlur (prevents Android Chrome artifacts).
  */
 
 import { APP_CONFIG } from '../config.js';
@@ -11,9 +13,9 @@ export class MaskEngine {
   constructor() {
     this.builtInMasks = APP_CONFIG.builtInMasks.map((m) => ({ ...m, isCustom: false }));
     this.customMasks = [];
-    this.imageCache = new Map(); // id -> HTMLImageElement
-    this.tintCanvas = document.createElement('canvas');
-    this.tintCtx = this.tintCanvas.getContext('2d');
+    this.imageCache = new Map();
+    this.workCanvas = document.createElement('canvas');
+    this.workCtx = this.workCanvas.getContext('2d');
     this.activeMaskId = this.builtInMasks[0]?.id ?? null;
     this.params = { ...APP_CONFIG.defaultMaskParams };
     this.perMaskParams = this._loadPerMaskParams();
@@ -98,10 +100,18 @@ export class MaskEngine {
     if (!mask?.src) return Promise.resolve(null);
     return new Promise((resolve) => {
       const img = new Image();
-      img.crossOrigin = 'anonymous';
+      // Only set crossOrigin for external http(s) URLs; avoids edge/taint quirks on local SVGs & data URIs
+      if (/^https?:\/\//i.test(mask.src) && !mask.src.startsWith(location.origin)) {
+        img.crossOrigin = 'anonymous';
+      }
+      img.decoding = 'async';
       img.onload = () => {
-        this.imageCache.set(mask.id, img);
-        resolve(img);
+        if (img.naturalWidth > 0 && img.naturalHeight > 0) {
+          this.imageCache.set(mask.id, img);
+          resolve(img);
+        } else {
+          resolve(null);
+        }
       };
       img.onerror = () => {
         console.warn(`[MaskEngine] Failed to load mask image: ${mask.name}`);
@@ -247,88 +257,61 @@ export class MaskEngine {
     }
   }
 
-  _getPreparedSource(img, w, h, tintColor, tintStrength) {
-    if (!tintStrength || tintStrength <= 0) return img;
-    const tw = Math.max(32, Math.min(512, Math.round(w)));
-    const th = Math.max(32, Math.min(512, Math.round(h)));
-    if (this.tintCanvas.width !== tw || this.tintCanvas.height !== th) {
-      this.tintCanvas.width = tw;
-      this.tintCanvas.height = th;
+  /**
+   * Prepare the mask on an isolated alpha-clean offscreen canvas:
+   * - Applies color tint strictly inside mask alpha (source-atop)
+   * - Applies brightness cleanly without combining filter+shadowBlur (prevents black boxes)
+   * - Draws reactive eye-blink & lip-sync strictly inside mask alpha (no bleeding onto transparent edges!)
+   */
+  _prepareMaskCanvas(img, drawW, drawH, p, blendshapes) {
+    const tw = Math.max(64, Math.min(768, Math.round(drawW)));
+    const th = Math.max(64, Math.min(768, Math.round(drawH)));
+    if (this.workCanvas.width !== tw || this.workCanvas.height !== th) {
+      this.workCanvas.width = tw;
+      this.workCanvas.height = th;
     }
-    const tctx = this.tintCtx;
+
+    const tctx = this.workCtx;
+    tctx.setTransform(1, 0, 0, 1, 0, 0);
+    tctx.globalCompositeOperation = 'source-over';
+    tctx.globalAlpha = 1;
+    tctx.filter = 'none';
+    tctx.shadowBlur = 0;
     tctx.clearRect(0, 0, tw, th);
-    tctx.globalCompositeOperation = 'source-over';
-    tctx.globalAlpha = 1;
-    tctx.drawImage(img, 0, 0, tw, th);
-
-    tctx.globalCompositeOperation = 'source-atop';
-    tctx.globalAlpha = Math.max(0, Math.min(1, tintStrength / 100));
-    tctx.fillStyle = tintColor || '#00e5ff';
-    tctx.fillRect(0, 0, tw, th);
-    tctx.globalAlpha = 1;
-    tctx.globalCompositeOperation = 'source-over';
-    return this.tintCanvas;
-  }
-
-  drawMaskOnFace(ctx, face, overrides = {}) {
-    const mask = this.getActiveMask();
-    if (!mask) return false;
-    const img = this.imageCache.get(mask.id);
-    if (!img || !img.naturalWidth || !img.naturalHeight) return false;
-
-    const p = { ...this.params, ...overrides };
-    const aspect = img.naturalHeight / img.naturalWidth;
-
-    const baseWidth = face.width * (mask.scaleFactor || 1.22) * p.size;
-    const drawW = Math.max(16, baseWidth);
-    const drawH = drawW * aspect;
-
-    const yawFactor = p.perspective3D ? Math.max(0.55, Math.cos(face.yaw * 0.72)) : 1;
-    const yawShiftX = p.perspective3D ? Math.sin(face.yaw) * face.width * 0.08 : 0;
-    const pitchShiftY = p.perspective3D ? Math.sin(face.pitch) * face.height * 0.05 : 0;
-
-    const offsetX = (Number(p.offsetX) || 0) + (Number(p.horizontalAlign) || 0) + yawShiftX;
-    const offsetY = (Number(p.offsetY) || 0) + face.height * (mask.yOffsetFactor || -0.05) + pitchShiftY;
-    const rotation = face.roll + ((Number(p.rotation) || 0) * Math.PI) / 180;
-
-    const source = this._getPreparedSource(img, drawW, drawH, p.tintColor, Number(p.tintStrength) || 0);
-
-    ctx.save();
-    ctx.translate(face.cx + offsetX, face.cy + offsetY);
-    ctx.rotate(rotation);
-    ctx.scale((p.flipX ? -1 : 1) * yawFactor, 1);
-
-    ctx.globalAlpha = Math.max(0, Math.min(1, (Number(p.opacity) ?? 100) / 100));
-    ctx.globalCompositeOperation = p.blendMode || 'source-over';
+    tctx.imageSmoothingEnabled = true;
+    tctx.imageSmoothingQuality = 'high';
 
     const brightness = Math.max(20, Math.min(250, Number(p.brightness) ?? 100));
-    ctx.filter = brightness !== 100 ? `brightness(${brightness}%)` : 'none';
+    if (brightness !== 100) {
+      tctx.filter = `brightness(${brightness}%)`;
+    }
+    tctx.drawImage(img, 0, 0, tw, th);
+    tctx.filter = 'none';
 
-    const glow = Number(p.ledGlow) || 0;
-    if (glow > 0) {
-      ctx.shadowColor = p.tintColor || '#00d9ff';
-      ctx.shadowBlur = glow * 1.4;
-    } else {
-      ctx.shadowBlur = 0;
+    const tintStrength = Number(p.tintStrength) || 0;
+    if (tintStrength > 0) {
+      tctx.globalCompositeOperation = 'source-atop';
+      tctx.globalAlpha = Math.max(0, Math.min(1, tintStrength / 100));
+      tctx.fillStyle = p.tintColor || '#00e5ff';
+      tctx.fillRect(0, 0, tw, th);
+      tctx.globalAlpha = 1;
     }
 
-    ctx.drawImage(source, -drawW / 2, -drawH / 2, drawW, drawH);
-
-    // Real-time MediaPipe blendshape reactivity: eye blinking & lip-sync directly on the mask
-    if (p.expressionSync !== false && face.blendshapes) {
-      this._drawExpressionOverlay(ctx, drawW, drawH, face.blendshapes, p.tintColor || '#00e5ff', p.ledGlow, p.flipX);
+    // Clip eye-blink & lip-sync strictly to the mask's own alpha channel so zero black boxes appear on edges
+    if (p.expressionSync !== false && blendshapes) {
+      tctx.save();
+      tctx.globalCompositeOperation = 'source-atop';
+      tctx.translate(tw / 2, th / 2);
+      this._drawExpressionOverlay(tctx, tw, th, blendshapes, p.tintColor || '#00e5ff', p.ledGlow, p.flipX);
+      tctx.restore();
     }
 
-    ctx.restore();
-    return true;
+    tctx.globalCompositeOperation = 'source-over';
+    tctx.globalAlpha = 1;
+    return this.workCanvas;
   }
 
-  /**
-   * Draw reactive eyelid blink shutters/neon slits and lip-sync vocal aperture
-   * using real MediaPipe blendshape scores inside mask-local coordinates.
-   */
   _drawExpressionOverlay(ctx, drawW, drawH, bs, accentColor, ledGlow = 14, flipX = false) {
-    // When mask canvas scaleX is flipped (-1), flip L/R blink scores back so screen left stays left
     const blinkL = Math.max(0, Math.min(1, flipX ? bs.eyeBlinkRight : bs.eyeBlinkLeft));
     const blinkR = Math.max(0, Math.min(1, flipX ? bs.eyeBlinkLeft : bs.eyeBlinkRight));
     const squintL = Math.max(0, Math.min(1, flipX ? bs.eyeSquintRight : bs.eyeSquintLeft));
@@ -338,42 +321,37 @@ export class MaskEngine {
     const pucker = Math.max(0, Math.min(1, bs.mouthPucker ?? 0));
     const smile = Math.max(0, Math.min(1, bs.mouthSmile ?? 0));
 
-    ctx.save();
-    ctx.filter = 'none';
-    ctx.globalCompositeOperation = 'source-over';
-
-    // 1. Eye Blink Shutters + Neon Visor Slits (Left & Right independently)
+    // 1. Eye Blink Shutters + Neon Visor Slits
     const eyeY = -drawH * 0.102;
     const eyeOffX = drawW * 0.165;
-    const eyeW = drawW * 0.21;
-    const eyeH = drawH * 0.088;
+    const eyeW = drawW * 0.2;
+    const eyeH = drawH * 0.082;
 
     const renderEyeBlink = (cx, blink, squint) => {
-      const closure = Math.max(blink, squint * 0.38);
-      if (closure < 0.12) return;
+      const closure = Math.max(blink, squint * 0.35);
+      if (closure < 0.16) return;
 
       const lidH = eyeH * Math.min(1, closure * 1.15);
-      // Dark obsidian upper/lower eyelids closing over mask eye socket
       ctx.save();
       ctx.beginPath();
-      ctx.roundRect(cx - eyeW / 2, eyeY - eyeH / 2, eyeW, eyeH, eyeH * 0.42);
+      if (typeof ctx.roundRect === 'function') {
+        ctx.roundRect(cx - eyeW / 2, eyeY - eyeH / 2, eyeW, eyeH, eyeH * 0.44);
+      } else {
+        ctx.ellipse(cx, eyeY, eyeW / 2, eyeH / 2, 0, 0, Math.PI * 2);
+      }
       ctx.clip();
 
       ctx.shadowBlur = 0;
-      ctx.fillStyle = 'rgba(5, 8, 14, 0.94)';
-      ctx.fillRect(cx - eyeW / 2, eyeY - eyeH / 2, eyeW, lidH * 0.62);
-      ctx.fillRect(cx - eyeW / 2, eyeY + eyeH / 2 - lidH * 0.48, eyeW, lidH * 0.48);
+      ctx.fillStyle = 'rgba(5, 8, 14, 0.9)';
+      ctx.fillRect(cx - eyeW / 2, eyeY - eyeH / 2, eyeW, lidH * 0.6);
+      ctx.fillRect(cx - eyeW / 2, eyeY + eyeH / 2 - lidH * 0.46, eyeW, lidH * 0.46);
 
-      // Glowing compressed neon slit line tracking eyelid closure
-      const slitGap = Math.max(2, eyeH * (1 - Math.min(0.96, closure)) * 0.8);
-      ctx.shadowColor = accentColor;
-      ctx.shadowBlur = Math.max(6, (Number(ledGlow) || 14) * (0.65 + closure * 0.55));
       ctx.strokeStyle = accentColor;
       ctx.lineWidth = Math.max(2, drawH * (0.006 + closure * 0.005));
       ctx.lineCap = 'round';
       ctx.beginPath();
-      ctx.moveTo(cx - eyeW * 0.38, eyeY);
-      ctx.quadraticCurveTo(cx, eyeY + (closure > 0.72 ? slitGap * 0.3 : 0), cx + eyeW * 0.38, eyeY);
+      ctx.moveTo(cx - eyeW * 0.36, eyeY);
+      ctx.lineTo(cx + eyeW * 0.36, eyeY);
       ctx.stroke();
       ctx.restore();
     };
@@ -381,21 +359,19 @@ export class MaskEngine {
     renderEyeBlink(-eyeOffX, blinkL, squintL);
     renderEyeBlink(eyeOffX, blinkR, squintR);
 
-    // 2. Lip-Sync / Speaking Mouth Aperture & Reactive Vocal Equalizer
-    if (lipOpen > 0.05 || funnel > 0.18 || pucker > 0.18 || smile > 0.2) {
+    // 2. Lip-Sync / Speaking Vocal Aperture & Reactive Equalizer Bars
+    if (lipOpen > 0.07 || funnel > 0.2 || pucker > 0.2 || smile > 0.24) {
       const mouthY = drawH * 0.23;
       const roundFactor = Math.max(pucker, funnel);
-      const mouthW = drawW * (0.25 + smile * 0.08 - roundFactor * 0.085);
+      const mouthW = drawW * (0.24 + smile * 0.075 - roundFactor * 0.08);
       const mouthH = Math.max(
         drawH * 0.022,
-        drawH * (0.018 + lipOpen * 0.105 + roundFactor * 0.028)
+        drawH * (0.018 + lipOpen * 0.1 + roundFactor * 0.025)
       );
-      const cornerLift = smile * drawH * 0.024;
+      const cornerLift = smile * drawH * 0.022;
 
-      // Dark contoured vocal aperture
       ctx.save();
-      ctx.shadowBlur = 0;
-      ctx.fillStyle = 'rgba(4, 7, 13, 0.88)';
+      ctx.fillStyle = 'rgba(4, 7, 13, 0.86)';
       ctx.strokeStyle = accentColor;
       ctx.lineWidth = Math.max(1.5, drawW * 0.0055);
       ctx.beginPath();
@@ -404,11 +380,8 @@ export class MaskEngine {
       ctx.quadraticCurveTo(0, mouthY + mouthH * 0.72, -mouthW / 2, mouthY - cornerLift);
       ctx.closePath();
       ctx.fill();
-      ctx.shadowColor = accentColor;
-      ctx.shadowBlur = Math.max(6, (Number(ledGlow) || 14) * (0.5 + lipOpen * 0.75));
       ctx.stroke();
 
-      // 7 animated voice/lip-sync equalizer bars inside aperture
       const bars = 7;
       const innerW = mouthW * 0.74;
       const gap = innerW / bars;
@@ -419,18 +392,95 @@ export class MaskEngine {
       for (let i = 0; i < bars; i++) {
         const distFromCenter = Math.abs(i - (bars - 1) / 2) / ((bars - 1) / 2);
         const envelope = 1 - distFromCenter * 0.52;
-        const microWave = lipOpen > 0.08 ? 0.78 + 0.22 * Math.sin(t + i * 1.4) : 0.6;
-        const barH = Math.max(2, mouthH * 0.72 * envelope * (0.28 + lipOpen * 0.82) * microWave);
+        const microWave = lipOpen > 0.08 ? 0.8 + 0.2 * Math.sin(t + i * 1.4) : 0.62;
+        const barH = Math.max(2, mouthH * 0.7 * envelope * (0.28 + lipOpen * 0.82) * microWave);
         const bx = -innerW / 2 + i * gap + (gap - barW) / 2;
         const by = mouthY - barH / 2;
         ctx.beginPath();
-        ctx.roundRect(bx, by, barW, barH, barW * 0.45);
+        if (typeof ctx.roundRect === 'function') {
+          ctx.roundRect(bx, by, barW, barH, barW * 0.45);
+        } else {
+          ctx.rect(bx, by, barW, barH);
+        }
         ctx.fill();
       }
       ctx.restore();
     }
+  }
 
+  /**
+   * Automatic dual-axis mask fit onto a detected face pose.
+   */
+  computeAutoFitSize(face, mask, img, sizeMultiplier = 1.0) {
+    const aspect = img.naturalHeight / img.naturalWidth;
+    const scaleFactor = mask.scaleFactor || 1.22;
+
+    // Width-driven fit from temple/cheekbone span
+    const fitFromW = face.width * scaleFactor;
+    // Height-driven fit from forehead-to-chin span (adds subtle crown/jaw coverage margin)
+    const targetH = face.height * 1.16;
+    const fitFromH = targetH / Math.max(0.35, aspect);
+
+    // Blend cleanly so neither tall nor wide faces clip or drift
+    const blendedW = fitFromW * 0.58 + fitFromH * 0.42;
+    const drawW = Math.max(24, blendedW * sizeMultiplier);
+    const drawH = drawW * aspect;
+    return { drawW, drawH };
+  }
+
+  drawMaskOnFace(ctx, face, overrides = {}) {
+    const mask = this.getActiveMask();
+    if (!mask) return false;
+    const img = this.imageCache.get(mask.id);
+    if (!img || !img.complete || !img.naturalWidth || !img.naturalHeight) return false;
+
+    const p = { ...this.params, ...overrides };
+    const { drawW, drawH } = this.computeAutoFitSize(face, mask, img, Number(p.size) || 1.15);
+
+    // Perspective-aware head pose foreshortening
+    const yawFactor = p.perspective3D ? Math.max(0.58, Math.cos((face.yaw || 0) * 0.68)) : 1;
+    const pitchFactor = p.perspective3D ? Math.max(0.76, Math.cos((face.pitch || 0) * 0.48)) : 1;
+    const yawShiftX = p.perspective3D ? Math.sin(face.yaw || 0) * face.width * 0.08 : 0;
+    const pitchShiftY = p.perspective3D ? Math.sin(face.pitch || 0) * face.height * 0.05 : 0;
+
+    const offsetX = (Number(p.offsetX) || 0) + (Number(p.horizontalAlign) || 0) + yawShiftX;
+    const offsetY = (Number(p.offsetY) || 0) + face.height * (mask.yOffsetFactor || -0.04) + pitchShiftY;
+    const rotation = (face.roll || 0) + ((Number(p.rotation) || 0) * Math.PI) / 180;
+
+    const needsOffscreen =
+      (Number(p.tintStrength) || 0) > 0 ||
+      (Number(p.brightness) ?? 100) !== 100 ||
+      (p.expressionSync !== false && Boolean(face.blendshapes));
+
+    const source = needsOffscreen
+      ? this._prepareMaskCanvas(img, drawW, drawH, p, face.blendshapes)
+      : img;
+
+    const userAlpha = Math.max(0, Math.min(1, (Number(p.opacity) ?? 100) / 100));
+    const holdAlpha = Math.max(0, Math.min(1, face.holdAlpha ?? 1));
+
+    ctx.save();
+    ctx.translate(face.cx + offsetX, face.cy + offsetY);
+    ctx.rotate(rotation);
+    ctx.scale((p.flipX ? -1 : 1) * yawFactor, pitchFactor);
+    ctx.globalAlpha = userAlpha * holdAlpha;
+    ctx.globalCompositeOperation = p.blendMode || 'source-over';
+    ctx.filter = 'none';
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+
+    // Glow applied cleanly with NO ctx.filter active (eliminates black rectangle artifact on Chrome/Android)
+    const glow = Number(p.ledGlow) || 0;
+    if (glow > 0) {
+      ctx.shadowColor = p.tintColor || '#00d9ff';
+      ctx.shadowBlur = Math.min(36, glow * 1.1);
+    } else {
+      ctx.shadowBlur = 0;
+    }
+
+    ctx.drawImage(source, -drawW / 2, -drawH / 2, drawW, drawH);
     ctx.restore();
+    return true;
   }
 
   drawMasksOnFaces(ctx, faces) {
@@ -442,10 +492,6 @@ export class MaskEngine {
     return drawn;
   }
 
-  /**
-   * Export the currently active & customized mask (tint, glow, brightness, rotation, flip)
-   * as a standalone transparent PNG file.
-   */
   exportCustomizedMaskPNG() {
     const mask = this.getActiveMask();
     if (!mask) return Promise.reject(new Error('No mask selected.'));
@@ -464,7 +510,8 @@ export class MaskEngine {
       roll: 0,
       yaw: 0,
       pitch: 0,
-    }, { offsetX: 0, offsetY: 0, horizontalAlign: 0, size: 1.05 });
+      holdAlpha: 1,
+    }, { offsetX: 0, offsetY: 0, horizontalAlign: 0, size: 1.05, expressionSync: false });
 
     return new Promise((resolve, reject) => {
       c.toBlob((blob) => {
@@ -490,6 +537,11 @@ export class MaskEngine {
     const ctx = canvasEl.getContext('2d');
     const w = canvasEl.width;
     const h = canvasEl.height;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.globalAlpha = 1;
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.filter = 'none';
+    ctx.shadowBlur = 0;
     ctx.clearRect(0, 0, w, h);
 
     ctx.save();
@@ -520,6 +572,7 @@ export class MaskEngine {
       roll: 0,
       yaw: 0,
       pitch: 0,
+      holdAlpha: 1,
     });
   }
 }

@@ -125,6 +125,7 @@ class SJStudioApp {
 
     this.camera = new CameraManager(this.liveVideo, {
       onStateChange: (state) => this.handleCameraState(state),
+      onMicChange: (state) => this.handleMicState(state),
     });
 
     this.audioEngine = new AudioEngine(
@@ -219,6 +220,12 @@ class SJStudioApp {
     document.getElementById('btn-live-landmarks')?.setAttribute('aria-pressed', String(Boolean(this.settings.showLandmarks)));
     document.getElementById('btn-live-mesh')?.setAttribute('aria-pressed', String(Boolean(this.settings.showMeshWireframe)));
     document.getElementById('btn-live-guides')?.setAttribute('aria-pressed', String(Boolean(this.settings.showCameraGuides)));
+
+    this._populateMicDevices();
+    window.addEventListener('beforeunload', () => {
+      this.exportEngine.cancel();
+      this.camera.stop();
+    });
 
     // Handle URL hash route on load
     const initialHash = location.hash.replace('#', '');
@@ -552,8 +559,10 @@ class SJStudioApp {
       container.appendChild(exprLabel);
     }
 
-    document.getElementById('btn-reset-mask-live')?.addEventListener('click', () => this._resetMaskSettings());
-    document.getElementById('btn-reset-mask-custom')?.addEventListener('click', () => this._resetMaskSettings());
+    const rl = document.getElementById('btn-reset-mask-live');
+    if (rl && !rl.dataset.bound) { rl.dataset.bound = '1'; rl.addEventListener('click', () => this._resetMaskSettings()); }
+    const rc = document.getElementById('btn-reset-mask-custom');
+    if (rc && !rc.dataset.bound) { rc.dataset.bound = '1'; rc.addEventListener('click', () => this._resetMaskSettings()); }
   }
 
   _formatMaskParam(spec, value) {
@@ -716,6 +725,7 @@ class SJStudioApp {
       this.liveCanvas.width = this.liveVideo.videoWidth || 1280;
       this.liveCanvas.height = this.liveVideo.videoHeight || 720;
       this._populateCameraDevices();
+      this._populateMicDevices();
       this._startLiveLoop();
 
       // Initialize MediaPipe AI asynchronously right after camera opens
@@ -730,6 +740,36 @@ class SJStudioApp {
     document.getElementById('live-camera-select')?.addEventListener('change', (e) => {
       const id = e.target.value || null;
       if (id) startCam(this.camera.facingMode, id);
+    });
+    document.getElementById('live-mic-select')?.addEventListener('change', async (e) => {
+      const id = e.target.value || null;
+      this.camera.micDeviceId = id;
+      if (this.camera.isMicActive()) {
+        const res = await this.camera.startMicrophone(id);
+        if (!res.ok) this.toast(res.error, 'error');
+      }
+    });
+    document.getElementById('btn-mic-toggle')?.addEventListener('click', async () => {
+      if (!this.camera.isMicActive()) {
+        const hudMic = document.getElementById('live-hud-mic');
+        const micLabel = document.getElementById('btn-mic-label');
+        if (hudMic) hudMic.textContent = '...';
+        if (micLabel) micLabel.textContent = 'Opening…';
+        const res = await this.camera.startMicrophone(this.camera.micDeviceId);
+        if (!res.ok) {
+          this._showBanner('live-status-banner', res.error);
+          this.toast(res.error, 'error');
+          return;
+        }
+        this._hideBanner('live-status-banner');
+        this.camera.setMicMuted(false);
+        this._populateMicDevices();
+        this.toast('Microphone enabled.', 'success');
+      } else {
+        const nextMuted = this.camera.setMicMuted(!this.camera.micMuted);
+        this.liveRecordingSession?.syncMute?.(nextMuted);
+        this.toast(nextMuted ? 'Microphone muted.' : 'Microphone unmuted.', 'info');
+      }
     });
     const meshBtn = document.getElementById('btn-live-mesh');
     meshBtn?.addEventListener('click', () => {
@@ -794,15 +834,59 @@ class SJStudioApp {
         return;
       }
       try {
-        const cfg = this._pendingLiveExportConfig || { codec: null, qualityKey: 'medium', fps: 30 };
+        const wantAudio = document.getElementById('toggle-record-mic')?.checked !== false;
+        let audioTrack = null;
+        let expectAudio = wantAudio;
+
+        if (wantAudio) {
+          if (!this.camera.isMicActive()) {
+            const micRes = await this.camera.startMicrophone(this.camera.micDeviceId);
+            if (!micRes.ok) {
+              this._showBanner('live-status-banner', micRes.error);
+              const proceedVideoOnly = await this.confirmAction(
+                'Microphone Unavailable',
+                `${micRes.error}\n\nDo you want to record VIDEO ONLY (no audio track)?`
+              );
+              if (!proceedVideoOnly) {
+                this.toast('Recording cancelled so audio is not lost.', 'warning');
+                return;
+              }
+              expectAudio = false;
+            } else {
+              this._hideBanner('live-status-banner');
+              this._populateMicDevices();
+            }
+          }
+          audioTrack = expectAudio ? this.camera.getMicTrack() : null;
+        }
+
+        const cfg = this._pendingLiveExportConfig || {
+          codec: null,
+          resolutionKey: document.getElementById('export-res-select')?.value || 'source',
+          qualityKey: document.getElementById('export-quality-select')?.value || 'medium',
+          fps: Number(document.getElementById('export-fps-select')?.value) || 30,
+          filename: document.getElementById('export-filename')?.value || 'sj-live-capture',
+        };
         this._pendingLiveExportConfig = null;
-        const session = this.exportEngine.startLiveRecording(this.liveCanvas, cfg.codec, cfg.qualityKey, cfg.fps);
+        const session = this.exportEngine.startLiveRecording({
+          sourceCanvas: this.liveCanvas,
+          audioTrack,
+          expectAudio,
+          codec: cfg.codec,
+          resolutionKey: cfg.resolutionKey,
+          qualityKey: cfg.qualityKey,
+          fps: cfg.fps,
+          filename: cfg.filename,
+        });
         this.liveRecordingSession = session;
         this.liveRecStartedAt = performance.now();
         recBtn.classList.add('is-recording');
         document.getElementById('btn-live-record-label').textContent = 'Stop Rec';
-        document.getElementById('live-hud-rec').textContent = 'LIVE';
-        this.toast(`Recording started (${session.codec.container}).`, 'info');
+        document.getElementById('live-hud-rec').textContent = '00:00';
+        const modeTxt = session.hasAudioTrack
+          ? (this.camera.micMuted ? 'Video + Mic (MUTED)' : 'Video + Mic Audio')
+          : 'Video Only';
+        this.toast(`Recording started (${session.codec.container} • ${modeTxt}).`, 'info');
 
         const result = await session.donePromise;
         this.liveRecordingSession = null;
@@ -966,10 +1050,34 @@ class SJStudioApp {
       }
       this.liveRaf = requestAnimationFrame(tick);
 
-      if (this.liveVideo.readyState < 2) return;
+      if (this.liveVideo.readyState < 2 || !this.liveVideo.videoWidth || !this.liveVideo.videoHeight) return;
+
+      // Dynamically sync canvas resolution to real video dimensions (prevents Android rotation/stretch bugs)
+      let targetW = this.liveVideo.videoWidth;
+      let targetH = this.liveVideo.videoHeight;
+      if (this.settings.mobilePerfMode) {
+        const maxDim = 960;
+        const longSide = Math.max(targetW, targetH);
+        if (longSide > maxDim) {
+          const s = maxDim / longSide;
+          targetW = Math.round(targetW * s);
+          targetH = Math.round(targetH * s);
+        }
+      }
+      if (this.liveCanvas.width !== targetW || this.liveCanvas.height !== targetH) {
+        this.liveCanvas.width = targetW;
+        this.liveCanvas.height = targetH;
+        this.liveTracker.reset();
+        this.lastLiveVideoTime = -1;
+      }
+
       const w = this.liveCanvas.width;
       const h = this.liveCanvas.height;
       const now = performance.now();
+
+      // Update live microphone input level bar
+      const meter = document.getElementById('mic-level-fill');
+      if (meter) meter.style.width = `${this.camera.getMicLevel()}%`;
       const shouldMirror = this.settings.mirrorCamera && this.camera.facingMode === 'user';
 
       // FPS counter
@@ -1774,8 +1882,10 @@ class SJStudioApp {
         }
         this._pendingLiveExportConfig = {
           codec,
+          resolutionKey: document.getElementById('export-res-select').value,
           qualityKey: document.getElementById('export-quality-select').value,
           fps: Number(document.getElementById('export-fps-select').value) || 30,
+          filename: document.getElementById('export-filename').value || 'sj-live-capture',
         };
         this.switchView('live');
         document.getElementById('btn-live-record').click();
@@ -1885,6 +1995,18 @@ class SJStudioApp {
     document.getElementById('exp-stat-mime').textContent = result.mimeType;
     document.getElementById('exp-stat-size').textContent = formatBytes(result.size);
     document.getElementById('exp-stat-duration').textContent = formatTimecode(result.duration);
+    const audioStat = document.getElementById('exp-stat-audio');
+    const badge = document.getElementById('exp-audio-badge');
+    if (result.hasAudio) {
+      if (audioStat) audioStat.textContent = 'Present (Verified)';
+      if (badge) { badge.className = 'badge-success'; badge.textContent = 'Audio + Video Verified'; }
+    } else {
+      if (audioStat) audioStat.textContent = 'None (Video Only)';
+      if (badge) { badge.className = 'badge-warning'; badge.textContent = 'Video Only — No Audio'; }
+      if (result.requestedAudio) {
+        this.toast('Warning: exported file did not contain a detectable audio track.', 'warning');
+      }
+    }
     panel.hidden = false;
     this._renderExportHistory();
   }
@@ -2064,6 +2186,63 @@ class SJStudioApp {
     }
   }
 
+  handleMicState(state) {
+    const hudMic = document.getElementById('live-hud-mic');
+    const micDot = document.getElementById('mic-dot');
+    const micLabel = document.getElementById('btn-mic-label');
+    const micBtn = document.getElementById('btn-mic-toggle');
+    const diagMic = document.getElementById('diag-mic');
+    const meter = document.getElementById('mic-level-fill');
+
+    if (state.error) {
+      if (hudMic) hudMic.textContent = 'ERR';
+      if (micDot) micDot.dataset.state = 'error';
+      if (micLabel) micLabel.textContent = 'Mic Error';
+      if (diagMic) diagMic.textContent = 'Denied / Error';
+      if (meter) meter.style.width = '0%';
+      micBtn?.setAttribute('aria-pressed', 'false');
+    } else if (!state.active) {
+      if (hudMic) hudMic.textContent = 'OFF';
+      if (micDot) micDot.dataset.state = 'off';
+      if (micLabel) micLabel.textContent = 'Mic On';
+      if (diagMic) diagMic.textContent = 'Off';
+      if (meter) meter.style.width = '0%';
+      micBtn?.setAttribute('aria-pressed', 'false');
+    } else if (state.muted) {
+      if (hudMic) hudMic.textContent = 'MUTED';
+      if (micDot) micDot.dataset.state = 'muted';
+      if (micLabel) micLabel.textContent = 'Unmute';
+      if (diagMic) diagMic.textContent = 'Muted';
+      if (meter) meter.style.width = '0%';
+      micBtn?.setAttribute('aria-pressed', 'true');
+    } else {
+      if (hudMic) hudMic.textContent = 'ON';
+      if (micDot) micDot.dataset.state = 'live';
+      if (micLabel) micLabel.textContent = 'Mute Mic';
+      if (diagMic) diagMic.textContent = state.label || 'Live';
+      micBtn?.setAttribute('aria-pressed', 'false');
+    }
+    this._updateExportChecklist();
+  }
+
+  async _populateMicDevices() {
+    const sel = document.getElementById('live-mic-select');
+    if (!sel) return;
+    const devices = await this.camera.listAudioDevices();
+    sel.innerHTML = '';
+    if (!devices.length) {
+      sel.innerHTML = '<option value="">No Mic Detected</option>';
+      return;
+    }
+    for (const d of devices) {
+      const opt = document.createElement('option');
+      opt.value = d.deviceId;
+      opt.textContent = d.label;
+      if (d.deviceId === this.camera.micDeviceId) opt.selected = true;
+      sel.appendChild(opt);
+    }
+  }
+
   async _populateCameraDevices() {
     const sel = document.getElementById('live-camera-select');
     if (!sel) return;
@@ -2169,9 +2348,11 @@ class SJStudioApp {
         text: this.maskEngine.getActiveMask()?.name.replace(/ Mask$/i, '') || 'NONE',
       },
       {
-        label: 'Background Audio',
-        ok: this.audioEngine.hasMusic(),
-        text: this.audioEngine.hasMusic() ? 'ATTACHED' : 'OPTIONAL',
+        label: src === 'live' ? 'Microphone Audio' : 'Background Audio',
+        ok: src === 'live' ? (this.camera.isMicActive() && !this.camera.micMuted) : this.audioEngine.hasMusic(),
+        text: src === 'live'
+          ? (this.camera.isMicActive() ? (this.camera.micMuted ? 'MUTED' : 'READY') : 'OFF / ON REC')
+          : (this.audioEngine.hasMusic() ? 'ATTACHED' : 'OPTIONAL'),
       },
       {
         label: 'Compatible Encoder',
@@ -2206,7 +2387,7 @@ class SJStudioApp {
           <span>${escapeHtml(item.createdAt)}</span>
         </div>
         <div class="history-item-meta">
-          <span>${formatBytes(item.size)} • ${formatTimecode(item.duration)}</span>
+          <span>${formatBytes(item.size)} • ${formatTimecode(item.duration)} • ${item.hasAudio ? 'AUDIO' : 'VIDEO ONLY'}</span>
           <a class="btn-link" href="${escapeHtml(item.url)}" download="${escapeHtml(item.filename)}">Download</a>
         </div>
       `;

@@ -12,7 +12,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Orbitron:wght@600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="./style.css">
+  <link rel="stylesheet" href="./style.css?v=3.2">
 </head>
 <body>
   <div class="app-shell" id="app-shell">
@@ -266,11 +266,12 @@
                 <div class="hud-pill"><span class="hud-key">FPS</span><span class="hud-val" id="live-hud-fps">0</span></div>
                 <div class="hud-pill"><span class="hud-key">FACES</span><span class="hud-val" id="live-hud-faces">0</span></div>
                 <div class="hud-pill"><span class="hud-key">AI</span><span class="hud-val" id="live-hud-ai">Idle</span></div>
+                <div class="hud-pill"><span class="hud-key">MIC</span><span class="hud-val" id="live-hud-mic">OFF</span></div>
                 <div class="hud-pill"><span class="hud-key">REC</span><span class="hud-val" id="live-hud-rec">OFF</span></div>
               </div>
 
-              <div class="stage-banner" id="live-status-banner" hidden role="alert"></div>
             </div>
+            <div class="stage-banner inline" id="live-status-banner" hidden role="alert"></div>
 
             <!-- Live Camera Control Bar -->
             <div class="control-toolbar">
@@ -291,11 +292,17 @@
                   <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
                   <span>Screenshot</span>
                 </button>
+                <button class="btn btn-secondary" id="btn-mic-toggle" type="button" aria-pressed="false" title="Toggle microphone mute/unmute">
+                  <span class="mic-dot" id="mic-dot" data-state="off"></span>
+                  <span id="btn-mic-label">Mic On/Off</span>
+                </button>
+                <div class="mic-meter" aria-label="Microphone level" title="Live microphone input level"><div class="mic-meter-fill" id="mic-level-fill"></div></div>
                 <button class="btn btn-secondary" id="btn-live-record" type="button" disabled>
                   <span class="rec-dot"></span>
                   <span id="btn-live-record-label">Record</span>
                 </button>
                 <select id="live-camera-select" class="cam-device-select" aria-label="Select camera device" title="Select camera device"><option value="">Default Camera</option></select>
+                <select id="live-mic-select" class="cam-device-select" aria-label="Select microphone device" title="Select microphone device"><option value="">Default Mic</option></select>
                 <button class="btn btn-ghost btn-sm" id="btn-live-landmarks" type="button" aria-pressed="false">Landmarks</button>
                 <button class="btn btn-ghost btn-sm" id="btn-live-mesh" type="button" aria-pressed="false">Mesh</button>
                 <button class="btn btn-ghost btn-sm" id="btn-live-guides" type="button" aria-pressed="false">Guides</button>
@@ -337,7 +344,12 @@
                 <div><dt>Lip / Jaw Open</dt><dd id="diag-jaw">0%</dd></div>
                 <div><dt>Smile</dt><dd id="diag-smile">0%</dd></div>
                 <div><dt>Camera</dt><dd id="diag-camera">Offline</dd></div>
+                <div><dt>Microphone</dt><dd id="diag-mic">Off</dd></div>
               </dl>
+              <label class="toggle-row" for="toggle-record-mic">
+                <span>Record microphone audio with video</span>
+                <input type="checkbox" id="toggle-record-mic" checked>
+              </label>
               <label class="toggle-row" for="toggle-manual-overlay">
                 <span>Manual preview position (no face needed)</span>
                 <input type="checkbox" id="toggle-manual-overlay">
@@ -372,8 +384,8 @@
                 <div class="hud-pill"><span class="hud-key">TRACK</span><span class="hud-val" id="video-hud-track">Idle</span></div>
               </div>
               <div class="compare-slider-bar" id="video-compare-bar" hidden><label for="video-compare-range"><span>Before / After Split</span><output id="video-compare-out">50%</output></label><input type="range" id="video-compare-range" min="10" max="90" value="50"></div>
-              <div class="stage-banner" id="video-status-banner" hidden role="alert"></div>
             </div>
+            <div class="stage-banner inline" id="video-status-banner" hidden role="alert"></div>
 
             <input type="file" id="video-file-input" accept="video/mp4,video/webm,video/quicktime,video/ogg,video/x-matroska" hidden>
 
@@ -784,13 +796,14 @@
             <div class="panel" id="export-result-panel" hidden>
               <div class="panel-head-inline">
                 <h3>Export Ready</h3>
-                <span class="badge-success">Verified Non-Empty Blob</span>
+                <span class="badge-success" id="exp-audio-badge">Verified</span>
               </div>
               <video id="export-preview-player" controls playsinline class="export-preview-video"></video>
               <dl class="diag-list horizontal" id="export-result-stats">
                 <div><dt>Format</dt><dd id="exp-stat-mime">—</dd></div>
                 <div><dt>File Size</dt><dd id="exp-stat-size">—</dd></div>
                 <div><dt>Duration</dt><dd id="exp-stat-duration">—</dd></div>
+                <div><dt>Audio Track</dt><dd id="exp-stat-audio">—</dd></div>
               </dl>
               <div class="export-actions-row">
                 <a class="btn btn-primary" id="btn-download-export" download="sj-mask-studio-export.webm">Download Video</a>
@@ -983,6 +996,6 @@
   <!-- Toast Container -->
   <div class="toast-stack" id="toast-stack" aria-live="polite" aria-atomic="true"></div>
 
-  <script type="module" src="./script.js"></script>
+  <script type="module" src="./script.js?v=3.2"></script>
 </body>
 </html>

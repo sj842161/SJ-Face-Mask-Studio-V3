@@ -2021,3 +2021,58 @@ kbd {
   background: var(--bg-base);
   color: var(--cyan-bright);
 }
+
+/* Microphone Status Dot & Live Level Meter */
+.mic-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--text-muted);
+  display: inline-block;
+  flex-shrink: 0;
+}
+.mic-dot[data-state="live"] { background: var(--success); box-shadow: 0 0 8px rgba(0, 230, 168, 0.75); }
+.mic-dot[data-state="muted"] { background: var(--warning); }
+.mic-dot[data-state="error"] { background: var(--danger); }
+
+.mic-meter {
+  width: 48px;
+  height: 8px;
+  border-radius: 999px;
+  background: #142033;
+  border: 1px solid var(--border-subtle);
+  overflow: hidden;
+  flex-shrink: 0;
+}
+.mic-meter-fill {
+  width: 0%;
+  height: 100%;
+  background: linear-gradient(90deg, var(--success), var(--cyan));
+  transition: width 0.08s linear;
+}
+
+.badge-warning {
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  font-weight: 600;
+  padding: 0.2rem 0.55rem;
+  border-radius: 6px;
+  background: rgba(255, 184, 77, 0.14);
+  border: 1px solid rgba(255, 184, 77, 0.48);
+  color: var(--warning);
+}
+
+.diag-list.horizontal {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+@media (max-width: 720px) {
+  .diag-list.horizontal { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@media (max-width: 720px) {
+  .canvas-stage { aspect-ratio: auto; min-height: 290px; }
+  .stage-empty { padding: 3.8rem 1rem 1.2rem; justify-content: center; gap: 0.45rem; }
+  .stage-empty .empty-logo { display: none; }
+  .stage-hud { gap: 0.3rem; }
+  .hud-pill { font-size: 0.64rem; padding: 0.18rem 0.42rem; }
+}

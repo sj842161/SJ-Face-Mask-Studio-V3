@@ -1,21 +1,82 @@
 /**
  * Real Browser Export Engine (MediaRecorder API + Web Audio API)
- * - Probes real MediaRecorder.isTypeSupported() capabilities.
- * - Enables MP4 ONLY when a compatible browser encoder is genuinely available.
- * - Provides real output size estimate, live ETA, Cancel, and session Export History.
- * - Never emits fake success messages: validates Blob size > 0 and recorder errors.
+ * - Probes real MediaRecorder.isTypeSupported() capabilities (prefers WebM VP9/VP8 + Opus for audio).
+ * - Combines canvas video track + microphone / mixed audio track into one synchronized MediaStream.
+ * - Never renames WebM to MP4: derives container extension strictly from actual blob MIME type.
+ * - Verifies actual audio track presence inside the final exported Blob via container inspection.
+ * - Handles 1080p, 720p, 480p & source resolution while preserving original aspect ratio.
  */
 
 import { APP_CONFIG } from '../config.js';
 
 const CODEC_CANDIDATES = [
-  { id: 'webm-vp9-opus', label: 'WebM (VP9 + Opus)', mimeType: 'video/webm;codecs=vp9,opus', ext: 'webm', container: 'WebM' },
-  { id: 'webm-vp8-opus', label: 'WebM (VP8 + Opus)', mimeType: 'video/webm;codecs=vp8,opus', ext: 'webm', container: 'WebM' },
-  { id: 'webm-default', label: 'WebM (Browser Default)', mimeType: 'video/webm', ext: 'webm', container: 'WebM' },
-  { id: 'mp4-h264-aac', label: 'MP4 (H.264 + AAC)', mimeType: 'video/mp4;codecs=avc1.42E01E,mp4a.40.2', ext: 'mp4', container: 'MP4' },
-  { id: 'mp4-avc', label: 'MP4 (AVC / H.264)', mimeType: 'video/mp4;codecs=avc1', ext: 'mp4', container: 'MP4' },
-  { id: 'mp4-default', label: 'MP4 (Browser Default)', mimeType: 'video/mp4', ext: 'mp4', container: 'MP4' },
+  { id: 'webm-vp9-opus', label: 'WebM (VP9 + Opus)', mimeType: 'video/webm;codecs=vp9,opus', ext: 'webm', container: 'WebM', supportsAudio: true },
+  { id: 'webm-vp8-opus', label: 'WebM (VP8 + Opus)', mimeType: 'video/webm;codecs=vp8,opus', ext: 'webm', container: 'WebM', supportsAudio: true },
+  { id: 'webm-default', label: 'WebM (Browser Default)', mimeType: 'video/webm', ext: 'webm', container: 'WebM', supportsAudio: true },
+  { id: 'mp4-h264-aac', label: 'MP4 (H.264 + AAC)', mimeType: 'video/mp4;codecs=avc1.42E01E,mp4a.40.2', ext: 'mp4', container: 'MP4', supportsAudio: true },
+  { id: 'mp4-avc', label: 'MP4 (AVC / H.264)', mimeType: 'video/mp4;codecs=avc1', ext: 'mp4', container: 'MP4', supportsAudio: false },
+  { id: 'mp4-default', label: 'MP4 (Browser Default)', mimeType: 'video/mp4', ext: 'mp4', container: 'MP4', supportsAudio: true },
 ];
+
+/**
+ * Derive actual file extension strictly from the recorder's real MIME type.
+ * Never falsely names a WebM blob as .mp4!
+ */
+export function resolveActualExtension(mimeType) {
+  const m = String(mimeType || '').toLowerCase();
+  if (m.includes('mp4')) return 'mp4';
+  if (m.includes('webm')) return 'webm';
+  if (m.includes('matroska') || m.includes('mkv')) return 'mkv';
+  if (m.includes('ogg')) return 'ogv';
+  return 'webm';
+}
+
+function bytesContainAscii(bytes, needle) {
+  const nLen = needle.length;
+  for (let i = 0; i <= bytes.length - nLen; i++) {
+    let ok = true;
+    for (let j = 0; j < nLen; j++) {
+      if (bytes[i + j] !== needle.charCodeAt(j)) { ok = false; break; }
+    }
+    if (ok) return true;
+  }
+  return false;
+}
+
+/**
+ * Inspect actual exported Blob header bytes (up to 512 KB) to verify whether
+ * a real audio track is muxed inside the container (EBML WebM / ISO BMFF MP4).
+ */
+export async function verifyContainerHasAudio(blob) {
+  if (!blob || blob.size < 32) return false;
+  try {
+    const slice = blob.slice(0, Math.min(blob.size, 512 * 1024));
+    const buf = await slice.arrayBuffer();
+    const bytes = new Uint8Array(buf);
+    const mime = String(blob.type || '').toLowerCase();
+
+    if (mime.includes('mp4')) {
+      return bytesContainAscii(bytes, 'soun') || bytesContainAscii(bytes, 'mp4a') || bytesContainAscii(bytes, 'Opus');
+    }
+    // WebM / Matroska audio codec IDs or TrackType=2 element (0x83 0x81 0x02)
+    if (
+      bytesContainAscii(bytes, 'A_OPUS') ||
+      bytesContainAscii(bytes, 'A_VORBIS') ||
+      bytesContainAscii(bytes, 'A_AAC') ||
+      bytesContainAscii(bytes, 'A_PCM')
+    ) {
+      return true;
+    }
+    for (let i = 0; i < bytes.length - 3; i++) {
+      if (bytes[i] === 0x83 && bytes[i + 1] === 0x81 && bytes[i + 2] === 0x02) {
+        return true;
+      }
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
 
 export class ExportEngine {
   constructor() {
@@ -25,7 +86,8 @@ export class ExportEngine {
     this.cancelRequested = false;
     this.exportCanvas = document.createElement('canvas');
     this.exportCtx = this.exportCanvas.getContext('2d');
-    this.history = []; // session-verified exports
+    this.liveScaleRaf = null;
+    this.history = [];
   }
 
   probeSupportedCodecs() {
@@ -43,33 +105,90 @@ export class ExportEngine {
     });
   }
 
-  getBestDefaultCodec() {
+  /**
+   * Pick the best supported codec, strongly preferring WebM VP9/VP8 + Opus when audio is required.
+   */
+  getBestDefaultCodec(requireAudio = true) {
     const list = this.probeSupportedCodecs();
+    if (requireAudio) {
+      const preferredOrder = ['webm-vp9-opus', 'webm-vp8-opus', 'mp4-h264-aac', 'webm-default', 'mp4-default'];
+      for (const id of preferredOrder) {
+        const hit = list.find((c) => c.id === id && c.supported);
+        if (hit) return hit;
+      }
+    }
     return list.find((c) => c.supported) || null;
   }
 
   estimateFileSizeBytes(durationSec, qualityKey = 'medium') {
     const dur = Math.max(0, Number(durationSec) || 0);
     const q = APP_CONFIG.exportPresets.qualities[qualityKey] || APP_CONFIG.exportPresets.qualities.medium;
-    const totalBps = (q.videoBitsPerSecond + q.audioBitsPerSecond) * 0.85; // VBR typical factor
+    const totalBps = (q.videoBitsPerSecond + q.audioBitsPerSecond) * 0.85;
     return Math.round((totalBps * dur) / 8);
   }
 
   computeTargetDimensions(srcW, srcH, presetKey) {
+    const w = Math.max(2, Number(srcW) || 1280);
+    const h = Math.max(2, Number(srcH) || 720);
     const preset = APP_CONFIG.exportPresets.resolutions[presetKey];
     if (!preset || presetKey === 'source' || preset.width === 0) {
-      return { width: srcW - (srcW % 2), height: srcH - (srcH % 2) };
+      return { width: w - (w % 2), height: h - (h % 2) };
     }
-    const aspect = srcW / Math.max(1, srcH);
-    let outW = preset.width;
-    let outH = Math.round(outW / aspect);
-    if (outH > preset.height) {
-      outH = preset.height;
+    const aspect = w / h;
+    // Handle portrait mobile videos properly (don't crush 720x1280 to 480x720 sideways)
+    const maxLong = preset.width;
+    const maxShort = preset.height;
+    let outW;
+    let outH;
+    if (w >= h) {
+      outW = maxLong;
+      outH = Math.round(outW / aspect);
+      if (outH > maxShort) {
+        outH = maxShort;
+        outW = Math.round(outH * aspect);
+      }
+    } else {
+      outH = maxLong;
       outW = Math.round(outH * aspect);
+      if (outW > maxShort) {
+        outW = maxShort;
+        outH = Math.round(outW / aspect);
+      }
     }
     outW = Math.max(160, outW - (outW % 2));
-    outH = Math.max(120, outH - (outH % 2));
+    outH = Math.max(160, outH - (outH % 2));
     return { width: outW, height: outH };
+  }
+
+  _createRecorder(stream, codec, quality, hasAudioTrack) {
+    const attempts = [];
+    if (codec?.supported && codec.mimeType) {
+      attempts.push({
+        mimeType: codec.mimeType,
+        videoBitsPerSecond: quality.videoBitsPerSecond,
+        ...(hasAudioTrack ? { audioBitsPerSecond: quality.audioBitsPerSecond } : {}),
+      });
+    }
+    if (hasAudioTrack) {
+      for (const fallbackMime of ['video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm']) {
+        if (MediaRecorder.isTypeSupported?.(fallbackMime) && fallbackMime !== codec?.mimeType) {
+          attempts.push({
+            mimeType: fallbackMime,
+            videoBitsPerSecond: quality.videoBitsPerSecond,
+            audioBitsPerSecond: quality.audioBitsPerSecond,
+          });
+        }
+      }
+    }
+
+    for (const opts of attempts) {
+      try {
+        return new MediaRecorder(stream, opts);
+      } catch {
+        // Try next supported codec option
+      }
+    }
+    return new MediaRecorder(stream);
   }
 
   _recordHistory(item) {
@@ -80,11 +199,7 @@ export class ExportEngine {
     });
     if (this.history.length > 8) {
       const removed = this.history.pop();
-      try {
-        URL.revokeObjectURL(removed.url);
-      } catch {
-        // Ignore
-      }
+      try { URL.revokeObjectURL(removed.url); } catch { /* ignore */ }
     }
   }
 
@@ -113,6 +228,8 @@ export class ExportEngine {
     const { width, height } = this.computeTargetDimensions(srcCanvas.width, srcCanvas.height, resolutionKey);
     this.exportCanvas.width = width;
     this.exportCanvas.height = height;
+    this.exportCtx.imageSmoothingEnabled = true;
+    this.exportCtx.imageSmoothingQuality = 'high';
 
     const quality = APP_CONFIG.exportPresets.qualities[qualityKey] || APP_CONFIG.exportPresets.qualities.medium;
     const trimStart = videoEditor.timeline.trimStart;
@@ -125,16 +242,21 @@ export class ExportEngine {
 
     const canvasStream = this.exportCanvas.captureStream(Number(fps) || 30);
     const tracks = [...canvasStream.getVideoTracks()];
+    let attachedAudioTrack = false;
 
     try {
       const mixedAudio = audioEngine.getMixedAudioStream();
       if (mixedAudio) {
-        for (const aTrack of mixedAudio.getAudioTracks()) {
-          tracks.push(aTrack);
+        const aTracks = mixedAudio.getAudioTracks();
+        if (aTracks.length > 0) {
+          for (const aTrack of aTracks) {
+            tracks.push(aTrack);
+          }
+          attachedAudioTrack = true;
         }
       }
     } catch (audioErr) {
-      console.warn('[ExportEngine] Proceeding without mixed audio track:', audioErr);
+      console.warn('[ExportEngine] Audio track attachment warning:', audioErr);
     }
 
     const combinedStream = new MediaStream(tracks);
@@ -155,20 +277,10 @@ export class ExportEngine {
       videoEditor.videoEl.currentTime = trimStart;
     });
     videoEditor.renderFrameNow();
+    this.exportCtx.clearRect(0, 0, width, height);
     this.exportCtx.drawImage(srcCanvas, 0, 0, width, height);
 
-    const recorderOptions = {
-      mimeType: codec.mimeType,
-      videoBitsPerSecond: quality.videoBitsPerSecond,
-      audioBitsPerSecond: quality.audioBitsPerSecond,
-    };
-
-    let recorder;
-    try {
-      recorder = new MediaRecorder(combinedStream, recorderOptions);
-    } catch {
-      recorder = new MediaRecorder(combinedStream);
-    }
+    const recorder = this._createRecorder(combinedStream, codec, quality, attachedAudioTrack);
     this.mediaRecorder = recorder;
     const wallStart = performance.now();
 
@@ -196,7 +308,7 @@ export class ExportEngine {
         recorderErr = event.error || new Error('MediaRecorder encoding error occurred.');
       };
 
-      recorder.onstop = () => {
+      recorder.onstop = async () => {
         cleanup();
         if (this.cancelRequested) {
           reject(new Error('Export cancelled by user.'));
@@ -206,22 +318,27 @@ export class ExportEngine {
           reject(recorderErr);
           return;
         }
-        const blob = new Blob(this.chunks, { type: recorder.mimeType || codec.mimeType });
+        const actualMime = recorder.mimeType || codec.mimeType || 'video/webm';
+        const blob = new Blob(this.chunks, { type: actualMime });
         if (!blob || blob.size === 0) {
-          reject(new Error('Export finished with an empty file (0 bytes). Try WebM (VP8) or lower resolution.'));
+          reject(new Error('Export finished with an empty file (0 bytes). Try WebM (VP8 + Opus) or lower resolution.'));
           return;
         }
+        const actualExt = resolveActualExtension(blob.type || actualMime);
+        const hasAudioInFile = await verifyContainerHasAudio(blob);
         const url = URL.createObjectURL(blob);
         const safeName = String(filename || 'sj-mask-studio-export').replace(/[^a-zA-Z0-9_-]+/g, '-');
         const result = {
           blob,
           url,
           size: blob.size,
-          mimeType: blob.type || codec.mimeType,
-          filename: `${safeName}.${codec.ext}`,
+          mimeType: blob.type || actualMime,
+          filename: `${safeName}.${actualExt}`,
           duration: clipDuration,
           width,
           height,
+          hasAudio: hasAudioInFile,
+          requestedAudio: attachedAudioTrack,
         };
         this._recordHistory(result);
         resolve(result);
@@ -231,6 +348,7 @@ export class ExportEngine {
         if (finished || this.cancelRequested) return;
         const cur = videoEditor.videoEl.currentTime;
         videoEditor.renderFrameNow();
+        this.exportCtx.clearRect(0, 0, width, height);
         this.exportCtx.drawImage(srcCanvas, 0, 0, width, height);
 
         const elapsed = Math.max(0, Math.min(clipDuration, cur - trimStart));
@@ -239,7 +357,7 @@ export class ExportEngine {
         const etaSec = elapsed > 0.25 ? Math.max(0, (clipDuration - elapsed) * (wallElapsedSec / elapsed)) : null;
 
         onProgress({
-          stage: 'Encoding frames & audio...',
+          stage: attachedAudioTrack ? 'Encoding video & synchronized audio...' : 'Encoding video frames...',
           percent: pct,
           elapsed,
           total: clipDuration,
@@ -248,11 +366,11 @@ export class ExportEngine {
 
         if (cur >= trimEnd - 0.04 || videoEditor.videoEl.ended) {
           finished = true;
-          onProgress({ stage: 'Finalizing container...', percent: 100, elapsed: clipDuration, total: clipDuration, etaSec: 0 });
+          onProgress({ stage: 'Finalizing & verifying audio track...', percent: 100, elapsed: clipDuration, total: clipDuration, etaSec: 0 });
           videoEditor.pause();
           setTimeout(() => {
             if (recorder.state !== 'inactive') recorder.stop();
-          }, 120);
+          }, 150);
           return;
         }
         pumpRaf = requestAnimationFrame(pumpFrame);
@@ -273,62 +391,146 @@ export class ExportEngine {
     });
   }
 
-  startLiveRecording(sourceCanvas, codec, qualityKey = 'medium', fps = 30) {
+  /**
+   * Real-time Live Camera + Microphone recording.
+   * Combines the rendered mask canvas stream with the live microphone MediaStreamTrack.
+   * Refuses to silently drop audio when expectAudio=true.
+   */
+  startLiveRecording({
+    sourceCanvas,
+    audioTrack = null,
+    expectAudio = true,
+    codec = null,
+    resolutionKey = 'source',
+    qualityKey = 'medium',
+    fps = 30,
+    filename = 'sj-live-capture',
+  }) {
     if (this.isExporting) throw new Error('A recording/export is already running.');
-    const chosen = codec || this.getBestDefaultCodec();
+    if (!sourceCanvas || !sourceCanvas.width || !sourceCanvas.height) {
+      throw new Error('Live canvas is empty. Start the camera first.');
+    }
+
+    const hasLiveAudio = Boolean(audioTrack && audioTrack.readyState === 'live');
+    if (expectAudio && !hasLiveAudio) {
+      throw new Error('Microphone audio track is unavailable. Grant microphone permission or choose Record Video Only.');
+    }
+
+    const chosen = (codec && codec.supported ? codec : null) || this.getBestDefaultCodec(hasLiveAudio);
     if (!chosen) throw new Error('MediaRecorder is unavailable in this browser.');
 
     const quality = APP_CONFIG.exportPresets.qualities[qualityKey] || APP_CONFIG.exportPresets.qualities.medium;
-    const stream = sourceCanvas.captureStream(Number(fps) || 30);
+
+    // Optional live resolution scaling (preserving exact source aspect ratio)
+    const { width, height } = this.computeTargetDimensions(sourceCanvas.width, sourceCanvas.height, resolutionKey);
+    const needsScale = width !== sourceCanvas.width || height !== sourceCanvas.height;
+    let captureTarget = sourceCanvas;
+
+    if (needsScale) {
+      this.exportCanvas.width = width;
+      this.exportCanvas.height = height;
+      this.exportCtx.imageSmoothingEnabled = true;
+      this.exportCtx.imageSmoothingQuality = 'high';
+      this.exportCtx.drawImage(sourceCanvas, 0, 0, width, height);
+      captureTarget = this.exportCanvas;
+    }
+
+    const canvasStream = captureTarget.captureStream(Number(fps) || 30);
+    const combinedTracks = [...canvasStream.getVideoTracks()];
+    let clonedAudioTrack = null;
+
+    if (hasLiveAudio) {
+      // Clone track so stopping the recording does NOT kill the user's live mic monitor if desired
+      clonedAudioTrack = audioTrack.clone();
+      clonedAudioTrack.enabled = audioTrack.enabled;
+      combinedTracks.push(clonedAudioTrack);
+    }
+
+    const combinedStream = new MediaStream(combinedTracks);
     this.chunks = [];
     this.isExporting = true;
 
-    let recorder;
-    try {
-      recorder = new MediaRecorder(stream, {
-        mimeType: chosen.mimeType,
-        videoBitsPerSecond: quality.videoBitsPerSecond,
-      });
-    } catch {
-      recorder = new MediaRecorder(stream);
-    }
+    const recorder = this._createRecorder(combinedStream, chosen, quality, hasLiveAudio);
     this.mediaRecorder = recorder;
     const startedAt = performance.now();
+
+    // If scaling live frames, continuously pump frames onto exportCanvas
+    const pumpLive = () => {
+      if (!this.isExporting || !needsScale) return;
+      this.exportCtx.clearRect(0, 0, width, height);
+      this.exportCtx.drawImage(sourceCanvas, 0, 0, width, height);
+      this.liveScaleRaf = requestAnimationFrame(pumpLive);
+    };
+    if (needsScale) {
+      this.liveScaleRaf = requestAnimationFrame(pumpLive);
+    }
 
     recorder.ondataavailable = (e) => {
       if (e.data && e.data.size > 0) this.chunks.push(e.data);
     };
 
+    const stopStreams = () => {
+      if (this.liveScaleRaf) {
+        cancelAnimationFrame(this.liveScaleRaf);
+        this.liveScaleRaf = null;
+      }
+      canvasStream.getTracks().forEach((t) => {
+        try { t.stop(); } catch { /* ignore */ }
+      });
+      if (clonedAudioTrack) {
+        try { clonedAudioTrack.stop(); } catch { /* ignore */ }
+      }
+    };
+
     const donePromise = new Promise((resolve, reject) => {
       recorder.onerror = (e) => {
         this.isExporting = false;
-        stream.getTracks().forEach((t) => t.stop());
+        stopStreams();
         reject(e.error || new Error('Live recording failed.'));
       };
-      recorder.onstop = () => {
+      recorder.onstop = async () => {
         this.isExporting = false;
-        stream.getTracks().forEach((t) => t.stop());
-        const blob = new Blob(this.chunks, { type: recorder.mimeType || chosen.mimeType });
+        stopStreams();
+        const actualMime = recorder.mimeType || chosen.mimeType || 'video/webm';
+        const blob = new Blob(this.chunks, { type: actualMime });
         if (!blob.size) {
-          reject(new Error('Recorded clip is empty.'));
+          reject(new Error('Recorded clip is empty (0 bytes).'));
           return;
         }
+        const actualExt = resolveActualExtension(blob.type || actualMime);
+        const hasAudioInFile = await verifyContainerHasAudio(blob);
         const url = URL.createObjectURL(blob);
+        const safeName = String(filename || 'sj-live-capture').replace(/[^a-zA-Z0-9_-]+/g, '-');
         const result = {
           blob,
           url,
           size: blob.size,
-          mimeType: blob.type || chosen.mimeType,
-          filename: `sj-live-capture-${Date.now()}.${chosen.ext}`,
+          mimeType: blob.type || actualMime,
+          filename: `${safeName}-${Date.now()}.${actualExt}`,
           duration: (performance.now() - startedAt) / 1000,
+          width,
+          height,
+          hasAudio: hasAudioInFile,
+          requestedAudio: hasLiveAudio,
         };
         this._recordHistory(result);
         resolve(result);
       };
     });
 
+    // Keep live mute synced dynamically to clonedAudioTrack when recording
+    const syncMute = (muted) => {
+      if (clonedAudioTrack) clonedAudioTrack.enabled = !muted;
+    };
+
     recorder.start(250);
-    return { codec: chosen, donePromise };
+    return {
+      codec: chosen,
+      actualMimeType: recorder.mimeType || chosen.mimeType,
+      hasAudioTrack: hasLiveAudio,
+      syncMute,
+      donePromise,
+    };
   }
 
   stopLiveRecording() {

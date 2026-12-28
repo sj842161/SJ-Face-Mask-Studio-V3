@@ -1,11 +1,11 @@
 /**
  * Face Tracking, One-Euro Adaptive Filtering, Real Blendshapes & Multi-Face Association
- * - Immediately clears stale landmarks when a face leaves the frame (zero ghosting).
- * - Smoothly filters pose with a One-Euro filter and extracts real eye-blink & lip-sync blendshapes.
+ * - Graceful temporary face-loss hold (<= 3 frames) with smooth alpha decay to eliminate flicker.
+ * - Automatic face reacquisition & spike rejection to prevent sudden mask jumps.
+ * - Dual-axis face fit geometry using forehead, temples, cheeks, eyes, nose bridge & chin.
  * - Swaps Left/Right expression scores cleanly when front camera mirroring is enabled.
  */
 
-// Key canonical MediaPipe Face Mesh contour indices
 export const FACE_OVAL_INDICES = [
   10, 338, 297, 332, 284, 251, 389, 356, 454, 323, 361, 288,
   397, 365, 379, 378, 400, 377, 152, 148, 176, 149, 150, 136,
@@ -35,10 +35,8 @@ const DEFAULT_BLENDSHAPES = {
   lipOpen: 0,
 };
 
-/**
- * Extract normalized eye & lip expression scores from a MediaPipe faceBlendshapes entry.
- * When mirrored=true (front camera), Left/Right categories are swapped so screen space matches the user.
- */
+const HOLD_ALPHA_BY_MISS = [1.0, 0.94, 0.80, 0.60];
+
 export function extractBlendshapes(rawBlendshapeEntry, mirrored = false) {
   const categories = rawBlendshapeEntry?.categories;
   if (!categories || !categories.length) {
@@ -64,7 +62,6 @@ export function extractBlendshapes(rawBlendshapeEntry, mirrored = false) {
   const mouthFunnel = map.mouthFunnel ?? 0;
   const mouthPucker = map.mouthPucker ?? 0;
 
-  // Net visible lip opening (accounts for jawOpen partially offset by mouthClose)
   const lipOpen = Math.max(0, Math.min(1, jawOpen - mouthClose * 0.45 + mouthFunnel * 0.15));
   const mouthSmile = (smL + smR) * 0.5;
 
@@ -86,9 +83,6 @@ export function extractBlendshapes(rawBlendshapeEntry, mirrored = false) {
   };
 }
 
-/**
- * True One-Euro Filter (Casiez et al., CHI 2012) for smooth, low-latency tracking.
- */
 class OneEuroFilter {
   constructor(minCutoff = 1.2, beta = 0.02, dCutoff = 1.0) {
     this.minCutoff = minCutoff;
@@ -133,17 +127,19 @@ class OneEuroFilter {
 }
 
 export class FaceTracker {
-  constructor(smoothing = 0.65) {
+  constructor(smoothing = 0.65, options = {}) {
     this.smoothing = smoothing;
-    this.tracks = new Map(); // id -> tracked face + OneEuro filters
+    this.tracks = new Map();
     this.nextId = 1;
-    this.maxMissedFrames = 2; // ID memory only; stale landmarks are NOT drawn when missed
+    // Graceful temporary loss hold prevents 1-3 frame mask flicker during fast turns/blur
+    this.holdFrames = options.holdFrames ?? 3;
+    this.maxMissedFrames = 8; // Retain ID memory slightly longer for smooth reacquisition
   }
 
   _getFilterParams() {
     const s = Math.max(0, Math.min(0.95, this.smoothing));
-    const minCutoff = 0.55 + (1 - s) * 5.2;
-    const beta = 0.008 + (1 - s) * 0.09;
+    const minCutoff = 0.65 + (1 - s) * 5.0;
+    const beta = 0.012 + (1 - s) * 0.095;
     return { minCutoff, beta };
   }
 
@@ -162,51 +158,70 @@ export class FaceTracker {
     this.nextId = 1;
   }
 
+  /**
+   * Compute full-face alignment geometry from forehead, temples, cheeks, eyes, nose & chin.
+   */
   computePose(landmarks, width, height) {
-    const px = (idx) => ({
-      x: landmarks[idx].x * width,
-      y: landmarks[idx].y * height,
-      z: (landmarks[idx].z ?? 0) * width,
-    });
+    const px = (idx) => {
+      const pt = landmarks[idx] || landmarks[1] || { x: 0.5, y: 0.5, z: 0 };
+      return { x: pt.x * width, y: pt.y * height, z: (pt.z ?? 0) * width };
+    };
 
     const forehead = px(10);
     const chin = px(152);
     const leftCheek = px(234);
     const rightCheek = px(454);
+    const leftTemple = px(127);
+    const rightTemple = px(356);
     const leftEyeOuter = px(33);
     const rightEyeOuter = px(263);
     const noseBridge = px(168);
     const noseTip = px(1);
 
-    const faceWidth = Math.hypot(rightCheek.x - leftCheek.x, rightCheek.y - leftCheek.y);
-    const faceHeight = Math.hypot(chin.x - forehead.x, chin.y - forehead.y);
+    // Blend cheekbone & temple width so side turns don't artificially collapse width
+    const cheekSpan = Math.hypot(rightCheek.x - leftCheek.x, rightCheek.y - leftCheek.y);
+    const templeSpan = Math.hypot(rightTemple.x - leftTemple.x, rightTemple.y - leftTemple.y);
+    const rawWidth = Math.max(16, cheekSpan * 0.65 + templeSpan * 0.35);
+    const rawHeight = Math.max(20, Math.hypot(chin.x - forehead.x, chin.y - forehead.y));
 
+    const eyeMid = {
+      x: (leftEyeOuter.x + rightEyeOuter.x) * 0.5,
+      y: (leftEyeOuter.y + rightEyeOuter.y) * 0.5,
+    };
+
+    // Precise center anchored between forehead/chin & cheeks, balanced with nose bridge
     const ovalCx = (leftCheek.x + rightCheek.x + forehead.x + chin.x) * 0.25;
     const ovalCy = (leftCheek.y + rightCheek.y + forehead.y + chin.y) * 0.25;
-    const cx = ovalCx * 0.65 + noseBridge.x * 0.35;
-    const cy = ovalCy * 0.72 + noseBridge.y * 0.28;
+    const cx = ovalCx * 0.62 + noseBridge.x * 0.2 + eyeMid.x * 0.18;
+    const cy = ovalCy * 0.76 + noseBridge.y * 0.24;
 
+    // Head roll from outer eye corners
     const roll = Math.atan2(rightEyeOuter.y - leftEyeOuter.y, rightEyeOuter.x - leftEyeOuter.x);
 
+    // Head yaw from nose tip asymmetry relative to cheeks
     const cheekMidX = (leftCheek.x + rightCheek.x) * 0.5;
-    const yawRatio = (noseTip.x - cheekMidX) / Math.max(1, faceWidth * 0.5);
-    const yaw = Math.max(-1.0, Math.min(1.0, yawRatio)) * 0.85;
+    const yawRatio = (noseTip.x - cheekMidX) / Math.max(1, rawWidth * 0.5);
+    const yaw = Math.max(-1.0, Math.min(1.0, yawRatio)) * 0.88;
 
-    const eyeMidY = (leftEyeOuter.y + rightEyeOuter.y) * 0.5;
-    const verticalSpan = Math.max(1, chin.y - eyeMidY);
-    const pitchRatio = ((noseTip.y - eyeMidY) / verticalSpan - 0.42) * 1.9;
-    const pitch = Math.max(-0.7, Math.min(0.7, pitchRatio));
+    // Head pitch from nose tip vertical ratio between eyes and chin
+    const verticalSpan = Math.max(1, chin.y - eyeMid.y);
+    const pitchRatio = ((noseTip.y - eyeMid.y) / verticalSpan - 0.42) * 1.9;
+    const pitch = Math.max(-0.72, Math.min(0.72, pitchRatio));
 
     return {
       cx,
       cy,
-      width: faceWidth,
-      height: faceHeight,
+      width: rawWidth,
+      height: rawHeight,
       roll,
       yaw,
       pitch,
+      forehead,
+      chin,
+      eyeMid,
       leftEyeOuter,
       rightEyeOuter,
+      noseBridge,
       noseTip,
       landmarks,
       canvasWidth: width,
@@ -229,7 +244,6 @@ export class FaceTracker {
 
   _smoothBlendshapes(prevBs, nextBs) {
     if (!prevBs) return nextBs;
-    // Fast response alpha (0.62) keeps blinks & rapid speech crisp without micro-jitter
     const a = 0.62;
     const out = {};
     for (const k of Object.keys(DEFAULT_BLENDSHAPES)) {
@@ -242,15 +256,18 @@ export class FaceTracker {
 
   /**
    * Associate detected faces with persistent tracks, apply One-Euro adaptive filtering
-   * on pose + snappy smoothing on real MediaPipe blendshapes.
-   * NOTE: Returns ONLY faces detected in the CURRENT frame so old landmarks never ghost.
+   * and spike clamping, gracefully hold brief occlusions (<= holdFrames) with smooth fade,
+   * and automatically reacquire returning faces.
    */
   update(landmarksList, width, height, timestampMs = performance.now(), blendshapesList = [], mirrored = false) {
     const tsSec = timestampMs / 1000;
-    const poses = (landmarksList || []).map((lm, idx) => ({
-      pose: this.computePose(lm, width, height),
-      blendshapes: extractBlendshapes(blendshapesList?.[idx], mirrored),
-    }));
+    const poses = (landmarksList || [])
+      .filter((lm) => Array.isArray(lm) && lm.length >= 300)
+      .map((lm, idx) => ({
+        pose: this.computePose(lm, width, height),
+        blendshapes: extractBlendshapes(blendshapesList?.[idx], mirrored),
+      }));
+
     const landmarkAlpha = 1 - this.smoothing;
     const matchedTrackIds = new Set();
     const results = [];
@@ -258,10 +275,12 @@ export class FaceTracker {
     for (const { pose, blendshapes } of poses) {
       let bestId = null;
       let bestDist = Infinity;
-      const maxMatchDist = Math.max(95, pose.width * 0.92);
 
       for (const [id, track] of this.tracks.entries()) {
         if (matchedTrackIds.has(id)) continue;
+        // Wider reacquisition gate when recovering from brief detection loss
+        const gateFactor = track.missed > 0 ? 1.45 : 0.95;
+        const maxMatchDist = Math.max(105, Math.max(pose.width, track.width) * gateFactor);
         const d = Math.hypot(pose.cx - track.cx, pose.cy - track.cy);
         if (d < bestDist && d < maxMatchDist) {
           bestDist = d;
@@ -284,6 +303,7 @@ export class FaceTracker {
           pitch: filters.pitch.filter(pose.pitch, tsSec),
           blendshapes,
           missed: 0,
+          holdAlpha: 1.0,
           _filters: filters,
         };
         this.tracks.set(id, state);
@@ -292,6 +312,14 @@ export class FaceTracker {
       } else {
         const prev = this.tracks.get(bestId);
         const f = prev._filters || this._createFilterBank();
+
+        // Clamp absurd single-frame width/height spikes so masks never explode or vanish
+        const safeW = prev.width > 0
+          ? Math.max(prev.width * 0.72, Math.min(prev.width * 1.38, pose.width))
+          : pose.width;
+        const safeH = prev.height > 0
+          ? Math.max(prev.height * 0.72, Math.min(prev.height * 1.38, pose.height))
+          : pose.height;
 
         let targetRoll = pose.roll;
         const prevRoll = prev.roll;
@@ -311,19 +339,24 @@ export class FaceTracker {
           id: bestId,
           cx: f.cx.filter(pose.cx, tsSec),
           cy: f.cy.filter(pose.cy, tsSec),
-          width: f.width.filter(pose.width, tsSec),
-          height: f.height.filter(pose.height, tsSec),
+          width: f.width.filter(safeW, tsSec),
+          height: f.height.filter(safeH, tsSec),
           roll: f.roll.filter(targetRoll, tsSec),
           yaw: f.yaw.filter(pose.yaw, tsSec),
           pitch: f.pitch.filter(pose.pitch, tsSec),
+          forehead: pose.forehead,
+          chin: pose.chin,
+          eyeMid: pose.eyeMid,
           leftEyeOuter: pose.leftEyeOuter,
           rightEyeOuter: pose.rightEyeOuter,
+          noseBridge: pose.noseBridge,
           noseTip: pose.noseTip,
           landmarks: smoothedLandmarks,
           blendshapes: this._smoothBlendshapes(prev.blendshapes, blendshapes),
           canvasWidth: width,
           canvasHeight: height,
           missed: 0,
+          holdAlpha: 1.0,
           _filters: f,
         };
         this.tracks.set(bestId, updated);
@@ -332,12 +365,15 @@ export class FaceTracker {
       }
     }
 
-    // Prune stale tracks immediately from rendered results; keep briefly only for ID continuity
+    // Graceful temporary face-loss hold (<= holdFrames) with smooth fade; hard prune after
     for (const [id, track] of this.tracks.entries()) {
       if (!matchedTrackIds.has(id)) {
         track.missed += 1;
         if (track.missed > this.maxMissedFrames) {
           this.tracks.delete(id);
+        } else if (track.missed <= this.holdFrames && track.canvasWidth === width && track.canvasHeight === height) {
+          track.holdAlpha = HOLD_ALPHA_BY_MISS[track.missed] ?? 0.5;
+          results.push({ ...track });
         }
       }
     }
@@ -357,14 +393,12 @@ export class FaceTracker {
     ctx.stroke();
   }
 
-  /**
-   * Draw optional landmark dots, mesh wireframe contours, and tracking bounds.
-   */
   drawDebugOverlay(ctx, faces, { showLandmarks = false, showMeshWireframe = false, showBoundingBox = false } = {}) {
     if (!faces?.length || (!showLandmarks && !showMeshWireframe && !showBoundingBox)) return;
 
     ctx.save();
     for (const face of faces) {
+      if (face.missed > 0) continue; // Don't draw stale debug dots while holding brief occlusion
       const w = face.canvasWidth;
       const h = face.canvasHeight;
 
