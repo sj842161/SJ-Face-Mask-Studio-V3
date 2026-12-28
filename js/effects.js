@@ -4,8 +4,8 @@
  * Futuristic Lighting, Background Blur (face-oval cutout), Color Filters & CRT Scanlines.
  */
 
-import { APP_CONFIG } from '../config.js';
-import { traceFaceOvalPath } from './face-tracking.js';
+import { APP_CONFIG } from '../config.js?v=3.5';
+import { traceFaceOvalPath } from './face-tracking.js?v=3.5';
 
 export const COLOR_FILTERS = [
   { id: 'none', name: 'Original', swatch: 'linear-gradient(135deg,#2a3547,#121822)', css: '' },

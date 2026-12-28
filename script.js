@@ -5,16 +5,16 @@
  * Code • Learn • Grow
  */
 
-import { APP_CONFIG } from './config.js';
-import { FaceEngine } from './js/face-engine.js';
-import { FaceTracker } from './js/face-tracking.js';
-import { CameraManager } from './js/camera.js';
-import { MaskEngine } from './js/mask-engine.js';
-import { EffectsEngine, COLOR_FILTERS, EFFECT_DEFINITIONS } from './js/effects.js';
-import { AudioEngine } from './js/audio-engine.js';
-import { TimelineController, formatTimecode } from './js/timeline.js';
-import { VideoEditor } from './js/video-editor.js';
-import { ExportEngine } from './js/export-engine.js';
+import { APP_CONFIG } from './config.js?v=3.5';
+import { FaceEngine } from './js/face-engine.js?v=3.5';
+import { FaceTracker } from './js/face-tracking.js?v=3.5';
+import { CameraManager } from './js/camera.js?v=3.5';
+import { MaskEngine } from './js/mask-engine.js?v=3.5';
+import { EffectsEngine, COLOR_FILTERS, EFFECT_DEFINITIONS } from './js/effects.js?v=3.5';
+import { AudioEngine } from './js/audio-engine.js?v=3.5';
+import { TimelineController, formatTimecode } from './js/timeline.js?v=3.5';
+import { VideoEditor } from './js/video-editor.js?v=3.5';
+import { ExportEngine } from './js/export-engine.js?v=3.5';
 
 /* ==========================================================================
    View Metadata

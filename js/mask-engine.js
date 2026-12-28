@@ -7,7 +7,7 @@
  * - Avoids combining CSS canvas filters with shadowBlur (prevents Android Chrome artifacts).
  */
 
-import { APP_CONFIG } from '../config.js';
+import { APP_CONFIG } from '../config.js?v=3.5';
 
 export class MaskEngine {
   constructor() {
