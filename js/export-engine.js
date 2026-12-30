@@ -7,7 +7,7 @@
  * - Handles 1080p, 720p, 480p & source resolution while preserving original aspect ratio.
  */
 
-import { APP_CONFIG } from '../config.js?v=3.5';
+import { APP_CONFIG } from '../config.js?v=3.6';
 
 const CODEC_CANDIDATES = [
   { id: 'webm-vp9-opus', label: 'WebM (VP9 + Opus)', mimeType: 'video/webm;codecs=vp9,opus', ext: 'webm', container: 'WebM', supportsAudio: true },

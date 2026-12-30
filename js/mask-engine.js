@@ -7,7 +7,7 @@
  * - Avoids combining CSS canvas filters with shadowBlur (prevents Android Chrome artifacts).
  */
 
-import { APP_CONFIG } from '../config.js?v=3.5';
+import { APP_CONFIG } from '../config.js?v=3.6';
 
 export class MaskEngine {
   constructor() {
@@ -141,6 +141,15 @@ export class MaskEngine {
     if (mask) {
       if (this.rememberPerMask && this.perMaskParams[mask.id]) {
         this.params = { ...APP_CONFIG.defaultMaskParams, ...this.perMaskParams[mask.id] };
+      } else if (mask.maskStyle === 'cloth') {
+        this.params = {
+          ...this.params,
+          size: 1.0,
+          offsetX: 0,
+          offsetY: 0,
+          tintStrength: 0,
+          ledGlow: 0,
+        };
       }
       if (mask.src && !this.imageCache.has(mask.id)) {
         this._loadImage(mask);
@@ -446,24 +455,23 @@ export class MaskEngine {
    */
   computeAutoFitSize(face, mask, img, sizeMultiplier = 1.0) {
     const aspect = img.naturalHeight / img.naturalWidth;
-    const scaleFactor = mask.scaleFactor || 1.22;
+    const scaleFactor = mask.scaleFactor || 1.14;
 
     if (mask.anchorMode === 'lower-face') {
-      // Lower-face Ninja cloth: cover nose bridge (#6/#168) through chin (#152) without blocking eyes
+      // Lower-face Ninja cloth: cover nose bridge (#197) through chin (#152) without blocking eyes
       const lowerH = this._getLowerFaceSpan(face).height;
-      const fitFromW = face.width * 1.14;
-      const fitFromH = (lowerH * 1.16) / Math.max(0.35, aspect);
-      const blendedW = fitFromW * 0.62 + fitFromH * 0.38;
-      // Preserve gentle size adjustment around 1.0 without over-expanding onto eyes
-      const effMult = 0.85 + (sizeMultiplier / 1.15) * 0.15 + (sizeMultiplier - 1.15) * 0.5;
+      const fitFromW = face.width * 1.08;
+      const fitFromH = (lowerH * 1.08) / Math.max(0.35, aspect);
+      const blendedW = fitFromW * 0.6 + fitFromH * 0.4;
+      const effMult = 1 + (sizeMultiplier - 1.0) * 0.55;
       const drawW = Math.max(24, blendedW * Math.max(0.55, effMult));
       return { drawW, drawH: drawW * aspect };
     }
 
     const fitFromW = face.width * scaleFactor;
-    const targetH = face.height * 1.16;
+    const targetH = face.height * 1.08;
     const fitFromH = targetH / Math.max(0.35, aspect);
-    const blendedW = fitFromW * 0.58 + fitFromH * 0.42;
+    const blendedW = fitFromW * 0.56 + fitFromH * 0.44;
     const drawW = Math.max(24, blendedW * sizeMultiplier);
     return { drawW, drawH: drawW * aspect };
   }
@@ -472,8 +480,8 @@ export class MaskEngine {
     const w = face.canvasWidth;
     const h = face.canvasHeight;
     if (face.landmarks && w && h) {
-      // MediaPipe landmark #6 (upper nose bridge below eyes) & #152 (chin tip)
-      const bridge = face.landmarks[6] || face.landmarks[168];
+      // MediaPipe landmark #197 (mid-upper nose bridge cleanly below eyes) & #152 (chin tip)
+      const bridge = face.landmarks[197] || face.landmarks[6] || face.landmarks[168];
       const chin = face.landmarks[152];
       if (bridge && chin) {
         const bx = bridge.x * w;
@@ -488,11 +496,11 @@ export class MaskEngine {
         };
       }
     }
-    // Fallback for synthetic calibration preview
+    // Fallback for synthetic calibration preview (eyes sit ~ -0.075*height from center)
     return {
       anchorX: face.cx,
-      anchorY: face.cy + face.height * 0.17,
-      height: face.height * 0.56,
+      anchorY: face.cy + face.height * 0.22,
+      height: face.height * 0.54,
     };
   }
 
@@ -500,28 +508,42 @@ export class MaskEngine {
     if (!this.visible && !overrides.forceVisible) return false;
     const mask = this.getActiveMask();
     if (!mask) return false;
+
+    const p = { ...this.params, ...overrides, _maskStyle: mask.maskStyle || 'neon' };
+    const userAlpha = Math.max(0, Math.min(1, (Number(p.opacity) ?? 100) / 100));
+    const holdAlpha = Math.max(0, Math.min(1, face.holdAlpha ?? 1));
+    const alpha = userAlpha * holdAlpha;
+
+    // REAL LANDMARK-LOCKED MATTE-BLACK CLOTH NINJA GAITER (matches Image 2 exactly!)
+    if (mask.id === 'matte-black-ninja-cloth' && face.landmarks && face.canvasWidth && face.canvasHeight && !overrides.forceSvg) {
+      this._drawRealisticClothNinjaMask(ctx, face, alpha, p);
+      return true;
+    }
+
     const img = this.imageCache.get(mask.id);
     if (!img || !img.complete || !img.naturalWidth || !img.naturalHeight) return false;
 
-    const p = { ...this.params, ...overrides, _maskStyle: mask.maskStyle || 'neon' };
-    const { drawW, drawH } = this.computeAutoFitSize(face, mask, img, Number(p.size) || 1.15);
+    const { drawW, drawH } = this.computeAutoFitSize(face, mask, img, Number(p.size) || 1.0);
 
     const yaw = Number(face.yaw) || 0;
     const pitch = Number(face.pitch) || 0;
     const isLowerFace = mask.anchorMode === 'lower-face';
     const isCloth = mask.maskStyle === 'cloth';
-    const yawShiftX = p.perspective3D ? Math.sin(yaw) * face.width * (isLowerFace ? 0.06 : 0.08) : 0;
-    const pitchShiftY = p.perspective3D ? Math.sin(pitch) * face.height * (isLowerFace ? 0.03 : 0.05) : 0;
 
     const lower = isLowerFace ? this._getLowerFaceSpan(face) : null;
     const baseCx = lower ? lower.anchorX : face.cx;
     const baseCy = lower ? lower.anchorY : face.cy;
 
-    // For lower-face cloth masks, ignore default -8px full-face nudge so top edge stays strictly below eyes
-    const userOffY = isLowerFace && Number(p.offsetY) === APP_CONFIG.defaultMaskParams.offsetY ? 0 : (Number(p.offsetY) || 0);
-    const offsetX = (Number(p.offsetX) || 0) + (Number(p.horizontalAlign) || 0) + yawShiftX;
-    const offsetY = userOffY + (isLowerFace ? 0 : face.height * (mask.yOffsetFactor || -0.04)) + pitchShiftY;
+    // Ignore legacy -8px default nudge on lower-face masks so top edge stays strictly below eyes
+    const rawOffY = Number(p.offsetY) || 0;
+    const userOffY = isLowerFace && rawOffY === -8 ? 0 : rawOffY;
+    const offsetX = (Number(p.offsetX) || 0) + (Number(p.horizontalAlign) || 0);
+    const offsetY = userOffY + (isLowerFace ? 0 : face.height * (mask.yOffsetFactor || 0.0));
     const rotation = (face.roll || 0) + ((Number(p.rotation) || 0) * Math.PI) / 180;
+
+    // Smooth single-pass foreshortening (zero vertical seam lines or stair-stepping!)
+    const yawScaleX = p.perspective3D ? Math.max(0.62, Math.cos(yaw * 0.58)) : 1;
+    const pitchScaleY = p.perspective3D ? Math.max(0.76, Math.cos(pitch * 0.45)) : 1;
 
     const needsOffscreen =
       (Number(p.tintStrength) || 0) > 0 ||
@@ -532,20 +554,16 @@ export class MaskEngine {
       ? this._prepareMaskCanvas(img, drawW, drawH, p, face.blendshapes)
       : img;
 
-    const userAlpha = Math.max(0, Math.min(1, (Number(p.opacity) ?? 100) / 100));
-    const holdAlpha = Math.max(0, Math.min(1, face.holdAlpha ?? 1));
-
     ctx.save();
     ctx.translate(baseCx + offsetX, baseCy + offsetY);
     ctx.rotate(rotation);
-    if (p.flipX) ctx.scale(-1, 1);
-    ctx.globalAlpha = userAlpha * holdAlpha;
+    ctx.scale((p.flipX ? -1 : 1) * yawScaleX, pitchScaleY);
+    ctx.globalAlpha = alpha;
     ctx.globalCompositeOperation = p.blendMode || 'source-over';
     ctx.filter = 'none';
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = 'high';
 
-    // Matte cloth uses subtle realistic dark contact shadow; neon masks use electric LED glow
     if (isCloth) {
       ctx.shadowColor = 'rgba(0, 0, 0, 0.52)';
       ctx.shadowBlur = 10;
@@ -554,78 +572,257 @@ export class MaskEngine {
       const glow = Number(p.ledGlow) || 0;
       if (glow > 0) {
         ctx.shadowColor = p.tintColor || '#00d9ff';
-        ctx.shadowBlur = Math.min(36, glow * 1.1);
+        ctx.shadowBlur = Math.min(28, glow * 0.9);
       } else {
         ctx.shadowBlur = 0;
       }
     }
 
-    const effectiveYaw = p.flipX ? -yaw : yaw;
-    if (p.perspective3D && (Math.abs(effectiveYaw) > 0.04 || Math.abs(pitch) > 0.04)) {
-      this._drawPerspectiveMask(ctx, source, drawW, drawH, effectiveYaw, pitch);
-    } else {
-      ctx.drawImage(source, -drawW / 2, -drawH / 2, drawW, drawH);
-    }
-
+    ctx.drawImage(source, -drawW / 2, -drawH / 2, drawW, drawH);
     ctx.restore();
     return true;
   }
 
   /**
-   * 12-strip pseudo-3D cylindrical perspective mesh warp driven by real MediaPipe yaw & pitch.
-   * Near side expands gently, far side foreshortens and wraps smoothly around cheekbone depth.
+   * Draw a realistic plain matte-black woven cloth Ninja neck-gaiter mask locked DIRECTLY
+   * to live MediaPipe face landmarks:
+   *  - Top edge sits cleanly across nose bridge (#197) & under both lower eyelids (#116..#121, #345..#350)
+   *  - Eyes, eyebrows & ears stay 100% open & visible
+   *  - Covers nose, cheeks, mouth, jaw, chin (#152) AND drapes naturally over the neck with soft cloth folds
+   *  - Zero seam lines, zero floating, zero drift — wraps accurately as you turn left, right, up, down or tilt!
    */
-  _drawPerspectiveMask(ctx, source, drawW, drawH, yawRad, pitchRad) {
-    const srcW = source.naturalWidth || source.width;
-    const srcH = source.naturalHeight || source.height;
-    if (!srcW || !srcH) return;
+  _drawRealisticClothNinjaMask(ctx, face, alpha, p) {
+    const lm = face.landmarks;
+    const w = face.canvasWidth;
+    const h = face.canvasHeight;
+    const pt = (idx) => {
+      const l = lm[idx];
+      return l ? { x: l.x * w, y: l.y * h } : { x: face.cx, y: face.cy };
+    };
 
-    const yaw = Math.max(-0.98, Math.min(0.98, yawRad));
-    const pitch = Math.max(-0.75, Math.min(0.75, pitchRad));
-    const strips = 12;
-    const cosY = Math.cos(yaw * 0.72);
-    const sinY = Math.sin(yaw * 0.72);
-    const pitchScaleY = Math.max(0.74, Math.cos(pitch * 0.52));
+    const ox = (Number(p.offsetX) || 0) + (Number(p.horizontalAlign) || 0);
+    const rawOffY = Number(p.offsetY) || 0;
+    const oy = rawOffY === -8 ? 0 : rawOffY;
+    const sizeScale = Math.max(0.75, Math.min(1.25, 1 + ((Number(p.size) || 1.0) - 1.0) * 0.45));
 
-    // Precompute projected X & local perspective height factor at each strip boundary
-    const halfW = drawW * 0.5;
-    const curveRadius = drawW * 0.34;
-    const projX = new Array(strips + 1);
-    const depthScale = new Array(strips + 1);
+    const anchorBase = pt(1); // Scale gently around nose tip so top edge stays anchored nicely
+    const shift = (p0) => ({
+      x: anchorBase.x + (p0.x - anchorBase.x) * sizeScale + ox,
+      y: anchorBase.y + (p0.y - anchorBase.y) * sizeScale + oy,
+    });
 
-    for (let i = 0; i <= strips; i++) {
-      const u = i / strips; // 0..1
-      const theta = (u - 0.5) * Math.PI * 0.62; // Curved face arc
-      const lx = Math.sin(theta) * halfW / Math.sin(Math.PI * 0.31);
-      const lz = (Math.cos(theta) - Math.cos(Math.PI * 0.31)) * curveRadius;
+    // Canonical symmetric MediaPipe under-eye nose-bridge contour (keeps eyes 100% open!)
+    const noseBridge = shift(pt(197));
+    const noseTip = shift(pt(1));
+    const chin = shift(pt(152));
+    const leftCheek = shift(pt(234));
+    const rightCheek = shift(pt(454));
+    const leftJaw = shift(pt(172));
+    const rightJaw = shift(pt(397));
+    const leftNeckTop = shift(pt(132));
+    const rightNeckTop = shift(pt(361));
 
-      // Rotate around Y-axis by real head yaw
-      const rx = lx * cosY + lz * sinY;
-      const rz = -lx * sinY + lz * cosY;
+    // Head downward axis vector (chin minus nose bridge) so neck drape tilts accurately with head!
+    const downX = chin.x - noseBridge.x;
+    const downY = chin.y - noseBridge.y;
+    const lowerH = Math.max(24, Math.hypot(downX, downY));
+    const ux = downX / lowerH;
+    const uy = downY / lowerH;
+    // Slight inward taper for neck gaiter collar (matching real reference photo)
+    const neckDrop = lowerH * 0.62;
+    const faceMidX = (leftJaw.x + rightJaw.x) * 0.5;
+    const faceMidY = (leftJaw.y + rightJaw.y) * 0.5;
 
-      const persp = 1 / Math.max(0.55, 1 - rz / (drawW * 2.15));
-      projX[i] = rx * persp;
-      // Combine yaw depth scale with subtle pitch keystone offset
-      depthScale[i] = Math.max(0.68, Math.min(1.24, persp)) * pitchScaleY;
+    const neckPt = (anchor, taperRatio = 0.08, dropMult = 1.0) => ({
+      x: anchor.x + ux * neckDrop * dropMult + (faceMidX - anchor.x) * taperRatio,
+      y: anchor.y + uy * neckDrop * dropMult + (faceMidY - anchor.y) * taperRatio,
+    });
+
+    const topPts = [
+      leftCheek,
+      shift(pt(116)),
+      shift(pt(117)),
+      shift(pt(118)),
+      shift(pt(119)),
+      shift(pt(120)),
+      shift(pt(121)),
+      noseBridge,
+      shift(pt(350)),
+      shift(pt(349)),
+      shift(pt(348)),
+      shift(pt(347)),
+      shift(pt(346)),
+      shift(pt(345)),
+      rightCheek,
+    ];
+
+    const leftNeckBot = neckPt(leftNeckTop, 0.14, 0.88);
+    const leftCollar = neckPt(leftJaw, 0.1, 1.04);
+    const centerCollar = { x: chin.x + ux * neckDrop * 0.96, y: chin.y + uy * neckDrop * 0.96 };
+    const rightCollar = neckPt(rightJaw, 0.1, 1.04);
+    const rightNeckBot = neckPt(rightNeckTop, 0.14, 0.88);
+
+    // Exact axis-aligned bounding box across ALL vertices (safe for mirrored front camera & 90° tilt!)
+    const allPts = [...topPts, leftNeckTop, rightNeckTop, leftNeckBot, rightNeckBot, leftCollar, rightCollar, centerCollar, chin, noseTip];
+    let minX = Infinity; let minY = Infinity; let maxX = -Infinity; let maxY = -Infinity;
+    for (const q of allPts) {
+      if (q.x < minX) minX = q.x;
+      if (q.y < minY) minY = q.y;
+      if (q.x > maxX) maxX = q.x;
+      if (q.y > maxY) maxY = q.y;
+    }
+    const pad = Math.max(24, lowerH * 0.18);
+    const bx = minX - pad;
+    const by = minY - pad;
+    const bw = maxX - minX + pad * 2;
+    const bh = maxY - minY + pad * 2;
+
+    const traceClothPath = (targetCtx) => {
+      targetCtx.beginPath();
+      targetCtx.moveTo(topPts[0].x, topPts[0].y);
+      for (let i = 1; i < topPts.length - 1; i++) {
+        const mx = (topPts[i].x + topPts[i + 1].x) * 0.5;
+        const my = (topPts[i].y + topPts[i + 1].y) * 0.5;
+        targetCtx.quadraticCurveTo(topPts[i].x, topPts[i].y, mx, my);
+      }
+      targetCtx.lineTo(topPts[topPts.length - 1].x, topPts[topPts.length - 1].y);
+
+      // Right cheek -> jaw -> draped neck collar -> left jaw -> left cheek
+      targetCtx.quadraticCurveTo(rightNeckTop.x, rightNeckTop.y, rightNeckBot.x, rightNeckBot.y);
+      targetCtx.quadraticCurveTo(rightCollar.x, rightCollar.y, centerCollar.x, centerCollar.y);
+      targetCtx.quadraticCurveTo(leftCollar.x, leftCollar.y, leftNeckBot.x, leftNeckBot.y);
+      targetCtx.quadraticCurveTo(leftNeckTop.x, leftNeckTop.y, topPts[0].x, topPts[0].y);
+      targetCtx.closePath();
+    };
+
+    // Cached fine matte cotton weave pattern
+    if (!this._clothPattern) {
+      const pc = document.createElement('canvas');
+      pc.width = 6;
+      pc.height = 6;
+      const pctx = pc.getContext('2d');
+      pctx.fillStyle = 'rgba(255,255,255,0.028)';
+      pctx.fillRect(0, 1, 6, 1);
+      pctx.fillRect(0, 4, 6, 1);
+      pctx.fillStyle = 'rgba(0,0,0,0.22)';
+      pctx.fillRect(1, 0, 1, 6);
+      pctx.fillRect(4, 0, 1, 6);
+      this._clothPattern = ctx.createPattern(pc, 'repeat');
     }
 
-    const pitchSkewY = Math.sin(pitch) * drawH * 0.08;
+    const brightScale = Math.max(0.45, Math.min(1.8, (Number(p.brightness) ?? 100) / 100));
+    const tone = (r, g, b) =>
+      `rgb(${Math.min(255, Math.round(r * brightScale))},${Math.min(255, Math.round(g * brightScale))},${Math.min(255, Math.round(b * brightScale))})`;
 
-    for (let i = 0; i < strips; i++) {
-      const sx = (i / strips) * srcW;
-      const sw = srcW / strips;
-      const dx = projX[i];
-      const dw = projX[i + 1] - projX[i];
-      if (dw <= 0.1) continue;
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.filter = 'none';
 
-      const avgScale = (depthScale[i] + depthScale[i + 1]) * 0.5;
-      const dh = drawH * avgScale;
-      const centerCurveY = (1 - Math.abs((i + 0.5) / strips - 0.5) * 2) * pitchSkewY;
-      const dy = -dh / 2 + centerCurveY;
+    // Soft ambient shadow seated on skin directly behind mask
+    ctx.save();
+    ctx.shadowColor = 'rgba(0, 0, 0, 0.62)';
+    ctx.shadowBlur = 12;
+    ctx.shadowOffsetY = 2;
+    traceClothPath(ctx);
+    ctx.fillStyle = tone(9, 10, 12);
+    ctx.fill();
+    ctx.restore();
 
-      // 1.2px horizontal overlap eliminates hairline seams between adjacent perspective strips
-      ctx.drawImage(source, sx, 0, sw, srcH, dx - 0.6, dy, dw + 1.2, dh);
+    // Clip all fabric texture, 3D yaw shading & neck folds strictly inside the mask contour
+    ctx.save();
+    traceClothPath(ctx);
+    ctx.clip();
+
+    // 1. Directional matte charcoal-to-black gradient centered on real nose tip (3D depth!)
+    const yaw = Number(face.yaw) || 0;
+    const yawLight = Math.max(-0.35, Math.min(0.35, yaw * 0.45));
+    const gradR = Math.max(40, face.width * 0.85 * sizeScale);
+    const baseGrad = ctx.createRadialGradient(
+      noseTip.x + yawLight * face.width * 0.38,
+      noseTip.y - lowerH * 0.08,
+      gradR * 0.08,
+      noseTip.x,
+      chin.y + lowerH * 0.14,
+      gradR * 1.48
+    );
+    baseGrad.addColorStop(0, tone(34, 36, 41));
+    baseGrad.addColorStop(0.38, tone(19, 21, 24));
+    baseGrad.addColorStop(0.76, tone(9, 10, 12));
+    baseGrad.addColorStop(1, tone(4, 5, 7));
+    ctx.fillStyle = baseGrad;
+    ctx.fillRect(bx, by, bw, bh);
+
+    // 2. Subtle matte cotton fabric weave
+    if (this._clothPattern) {
+      ctx.fillStyle = this._clothPattern;
+      ctx.fillRect(bx, by, bw, bh);
     }
+
+    // 3. Soft realistic 3D nose-bridge highlight aligned with actual head cheeks (mirror-safe!)
+    const lipOpen = face.blendshapes ? (face.blendshapes.lipOpen ?? face.blendshapes.jawOpen ?? 0) : 0;
+    const cheekA = leftCheek.x <= rightCheek.x ? leftCheek : rightCheek;
+    const cheekB = leftCheek.x <= rightCheek.x ? rightCheek : leftCheek;
+    const bridgeGrad = ctx.createLinearGradient(cheekA.x, cheekA.y, cheekB.x, cheekB.y);
+    bridgeGrad.addColorStop(0, 'rgba(0,0,0,0.44)');
+    bridgeGrad.addColorStop(0.46, 'rgba(58,62,72,0.14)');
+    bridgeGrad.addColorStop(0.54, 'rgba(58,62,72,0.14)');
+    bridgeGrad.addColorStop(1, 'rgba(0,0,0,0.44)');
+    ctx.fillStyle = bridgeGrad;
+    ctx.fillRect(bx, by, bw, bh);
+
+    // 4. Soft gathered neck-gaiter cloth folds below chin (matching Image 2, rotates cleanly with head!)
+    const yawSpan = Math.max(0.45, Math.cos(yaw * 0.48));
+    const px = -uy;
+    const py = ux;
+    const drawFold = (yFrac, opacity, thickness) => {
+      const fx = chin.x + ux * lowerH * yFrac;
+      const fy = chin.y + uy * lowerH * yFrac;
+      const halfSpan = face.width * sizeScale * (0.43 - yFrac * 0.08) * yawSpan;
+      const lift = lowerH * 0.04;
+      const dip = lowerH * 0.06;
+      const lEndX = fx - px * halfSpan - ux * lift;
+      const lEndY = fy - py * halfSpan - uy * lift;
+      const rEndX = fx + px * halfSpan - ux * lift;
+      const rEndY = fy + py * halfSpan - uy * lift;
+      const midX = fx + ux * dip;
+      const midY = fy + uy * dip;
+
+      ctx.strokeStyle = `rgba(0, 0, 0, ${opacity})`;
+      ctx.lineWidth = Math.max(2, thickness);
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(lEndX, lEndY);
+      ctx.quadraticCurveTo(midX, midY, rEndX, rEndY);
+      ctx.stroke();
+
+      ctx.strokeStyle = `rgba(62, 66, 76, ${(opacity * 0.34).toFixed(3)})`;
+      ctx.lineWidth = Math.max(0.8, thickness * 0.28);
+      ctx.beginPath();
+      ctx.moveTo(lEndX + ux * lowerH * 0.015, lEndY + uy * lowerH * 0.015);
+      ctx.quadraticCurveTo(midX + ux * lowerH * 0.015, midY + uy * lowerH * 0.015, rEndX + ux * lowerH * 0.015, rEndY + uy * lowerH * 0.015);
+      ctx.stroke();
+    };
+
+    drawFold(0.08 + lipOpen * 0.04, 0.45, lowerH * 0.045);
+    drawFold(0.24, 0.52, lowerH * 0.055);
+    drawFold(0.42, 0.46, lowerH * 0.05);
+
+    ctx.restore();
+
+    // Subtle crisp top cloth edge rim (nose wire curve below eyes)
+    ctx.strokeStyle = 'rgba(46, 50, 60, 0.56)';
+    ctx.lineWidth = Math.max(1, lowerH * 0.012);
+    ctx.beginPath();
+    ctx.moveTo(topPts[0].x, topPts[0].y);
+    for (let i = 1; i < topPts.length - 1; i++) {
+      const mx = (topPts[i].x + topPts[i + 1].x) * 0.5;
+      const my = (topPts[i].y + topPts[i + 1].y) * 0.5;
+      ctx.quadraticCurveTo(topPts[i].x, topPts[i].y, mx, my);
+    }
+    ctx.lineTo(topPts[topPts.length - 1].x, topPts[topPts.length - 1].y);
+    ctx.stroke();
+    ctx.restore();
   }
 
   drawMasksOnFaces(ctx, faces) {
@@ -700,13 +897,13 @@ export class MaskEngine {
 
     ctx.setLineDash([4, 5]);
     // Subtle eye silhouettes on guide so user can verify lower-face Ninja mask keeps eyes 100% visible
-    ctx.fillStyle = 'rgba(0, 229, 255, 0.35)';
-    ctx.beginPath(); ctx.ellipse(w / 2 - 38, h / 2 - 22, 16, 8, 0, 0, Math.PI * 2); ctx.fill();
-    ctx.beginPath(); ctx.ellipse(w / 2 + 38, h / 2 - 22, 16, 8, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = 'rgba(0, 229, 255, 0.55)';
+    ctx.beginPath(); ctx.ellipse(w / 2 - 38, h / 2 - 38, 16, 8, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(w / 2 + 38, h / 2 - 38, 16, 8, 0, 0, Math.PI * 2); ctx.fill();
     ctx.strokeStyle = 'rgba(0, 229, 255, 0.32)';
     ctx.beginPath();
-    ctx.moveTo(w / 2 - 140, h / 2 - 22);
-    ctx.lineTo(w / 2 + 140, h / 2 - 22);
+    ctx.moveTo(w / 2 - 140, h / 2 - 38);
+    ctx.lineTo(w / 2 + 140, h / 2 - 38);
     ctx.moveTo(w / 2, h / 2 - 170);
     ctx.lineTo(w / 2, h / 2 + 170);
     ctx.stroke();

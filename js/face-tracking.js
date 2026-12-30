@@ -99,7 +99,12 @@ export function extractEulerFromMatrix(matrixEntry, mirrored = false) {
   const r12 = m[9];
   const r22 = m[10];
 
-  // Looking down => +pitch, turning head right => +yaw, tilting right => +roll (screen coords)
+  // MediaPipe unmirrored video:
+  //   Person looks to their LEFT  (viewer's RIGHT) -> +yaw
+  //   Person tilts head to viewer's RIGHT (CW)     -> +roll
+  //   Person looks DOWN                            -> +pitch
+  // When front camera is mirrored horizontally (CSS/canvas flipX):
+  //   Both yaw & roll negate cleanly to match screen-space direction!
   let pitch = Math.asin(-Math.max(-1, Math.min(1, r12)));
   let yaw = Math.atan2(r02, r22);
   let roll = -Math.atan2(r10, r00);
@@ -211,7 +216,7 @@ export class FaceTracker {
     const noseBridge = px(168);
     const noseTip = px(1);
 
-    // Blend cheekbone & temple width so side turns don't artificially collapse width
+    // Blend cheekbone & temple width (actual projected face width)
     const cheekSpan = Math.hypot(rightCheek.x - leftCheek.x, rightCheek.y - leftCheek.y);
     const templeSpan = Math.hypot(rightTemple.x - leftTemple.x, rightTemple.y - leftTemple.y);
     const rawWidth = Math.max(16, cheekSpan * 0.65 + templeSpan * 0.35);
@@ -222,19 +227,23 @@ export class FaceTracker {
       y: (leftEyeOuter.y + rightEyeOuter.y) * 0.5,
     };
 
-    // Precise center anchored between forehead/chin & cheeks, balanced with nose bridge
-    const ovalCx = (leftCheek.x + rightCheek.x + forehead.x + chin.x) * 0.25;
-    const ovalCy = (leftCheek.y + rightCheek.y + forehead.y + chin.y) * 0.25;
-    const cx = ovalCx * 0.62 + noseBridge.x * 0.2 + eyeMid.x * 0.18;
-    const cy = ovalCy * 0.76 + noseBridge.y * 0.24;
-
-    // Head roll from outer eye corners
-    const roll = Math.atan2(rightEyeOuter.y - leftEyeOuter.y, rightEyeOuter.x - leftEyeOuter.x);
-
-    // Head yaw from nose tip asymmetry relative to cheeks
+    // Anchor center symmetrically between cheeks & forehead/chin (prevents drifting sideways when turned)
     const cheekMidX = (leftCheek.x + rightCheek.x) * 0.5;
+    const cheekMidY = (leftCheek.y + rightCheek.y) * 0.5;
+    const spineMidX = (forehead.x + chin.x) * 0.5;
+    const spineMidY = (forehead.y + chin.y) * 0.5;
+
+    const cx = cheekMidX * 0.55 + spineMidX * 0.25 + eyeMid.x * 0.2;
+    const cy = cheekMidY * 0.3 + spineMidY * 0.52 + noseBridge.y * 0.18;
+
+    // Head roll from outer eye corners (order by screen X so mirrored landmarks never invert roll by 180°)
+    const screenLeftEye = leftEyeOuter.x <= rightEyeOuter.x ? leftEyeOuter : rightEyeOuter;
+    const screenRightEye = leftEyeOuter.x <= rightEyeOuter.x ? rightEyeOuter : leftEyeOuter;
+    const roll = Math.atan2(screenRightEye.y - screenLeftEye.y, screenRightEye.x - screenLeftEye.x);
+
+    // Head yaw from nose tip asymmetry relative to cheeks (note: mirrored landmarks already flip x!)
     const yawRatio = (noseTip.x - cheekMidX) / Math.max(1, rawWidth * 0.5);
-    const yaw = Math.max(-1.0, Math.min(1.0, yawRatio)) * 0.88;
+    const yaw = Math.max(-1.0, Math.min(1.0, yawRatio)) * 0.92;
 
     // Head pitch from nose tip vertical ratio between eyes and chin
     const verticalSpan = Math.max(1, chin.y - eyeMid.y);

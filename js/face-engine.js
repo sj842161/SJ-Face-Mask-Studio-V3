@@ -6,7 +6,7 @@
  *  - 4x4 3D facial transformation matrices (facialTransformationMatrixes) for true yaw/pitch/roll
  */
 
-import { APP_CONFIG } from '../config.js?v=3.5';
+import { APP_CONFIG } from '../config.js?v=3.6';
 
 export class FaceEngine {
   constructor(options = {}) {

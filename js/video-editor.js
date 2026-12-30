@@ -5,8 +5,8 @@
  * live Before/After Split Comparison, and syncs audio + fade envelopes.
  */
 
-import { APP_CONFIG } from '../config.js?v=3.5';
-import { FaceTracker } from './face-tracking.js?v=3.5';
+import { APP_CONFIG } from '../config.js?v=3.6';
+import { FaceTracker } from './face-tracking.js?v=3.6';
 
 export class VideoEditor {
   constructor(deps) {

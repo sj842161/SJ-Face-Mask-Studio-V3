@@ -56,9 +56,9 @@ export const APP_CONFIG = {
   },
 
   defaultMaskParams: {
-    size: 1.15,
+    size: 1.0,
     offsetX: 0,
-    offsetY: -8,
+    offsetY: 0,
     rotation: 0,
     opacity: 100,
     tintColor: '#00d9ff',
@@ -82,10 +82,10 @@ export const APP_CONFIG = {
   ],
 
   maskFitPresets: [
-    { id: 'full-face', label: 'Full Face', patch: { size: 1.15, offsetX: 0, offsetY: -8, rotation: 0 } },
-    { id: 'cyber-wide', label: 'Cyber Wide', patch: { size: 1.32, offsetX: 0, offsetY: -10, rotation: 0 } },
-    { id: 'lower-jaw', label: 'Lower Jaw', patch: { size: 0.98, offsetX: 0, offsetY: 36, rotation: 0 } },
-    { id: 'visor-eyes', label: 'Visor / Eyes', patch: { size: 1.08, offsetX: 0, offsetY: -34, rotation: 0 } },
+    { id: 'full-face', label: 'Full Face', patch: { size: 1.0, offsetX: 0, offsetY: 0, rotation: 0 } },
+    { id: 'cyber-wide', label: 'Cyber Wide', patch: { size: 1.18, offsetX: 0, offsetY: -4, rotation: 0 } },
+    { id: 'lower-jaw', label: 'Lower Jaw', patch: { size: 0.96, offsetX: 0, offsetY: 32, rotation: 0 } },
+    { id: 'visor-eyes', label: 'Visor / Eyes', patch: { size: 1.02, offsetX: 0, offsetY: -30, rotation: 0 } },
   ],
 
   defaultEffects: {
@@ -204,8 +204,8 @@ export const APP_CONFIG = {
       src: './assets/masks/sj-signature.svg',
       description: 'Flagship armored obsidian shell with glowing SJ crest and cyber-wing fins.',
       recommendedGlow: 20,
-      scaleFactor: 1.24,
-      yOffsetFactor: -0.05,
+      scaleFactor: 1.16,
+      yOffsetFactor: -0.015,
     },
     {
       id: 'black-ninja',
@@ -214,8 +214,8 @@ export const APP_CONFIG = {
       src: './assets/masks/black-ninja.svg',
       description: 'Tactical shinobi weave with armored forehead band and razor eye slits.',
       recommendedGlow: 4,
-      scaleFactor: 1.28,
-      yOffsetFactor: -0.06,
+      scaleFactor: 1.18,
+      yOffsetFactor: -0.02,
     },
     {
       id: 'cyberpunk-led',
@@ -224,8 +224,8 @@ export const APP_CONFIG = {
       src: './assets/masks/cyberpunk-led.svg',
       description: 'Matte cyber chassis featuring neon LED chevron visor and jaw equalizer bars.',
       recommendedGlow: 24,
-      scaleFactor: 1.24,
-      yOffsetFactor: -0.04,
+      scaleFactor: 1.16,
+      yOffsetFactor: -0.01,
     },
     {
       id: 'plain-black',
@@ -234,8 +234,8 @@ export const APP_CONFIG = {
       src: './assets/masks/plain-black.svg',
       description: 'Sculpted obsidian full-face shell with subtle specular bevels and micro-vents.',
       recommendedGlow: 0,
-      scaleFactor: 1.18,
-      yOffsetFactor: -0.04,
+      scaleFactor: 1.12,
+      yOffsetFactor: -0.01,
     },
     {
       id: 'robot',
@@ -244,8 +244,8 @@ export const APP_CONFIG = {
       src: './assets/masks/robot.svg',
       description: 'Articulated metallic faceplate with glowing optic rings and hydraulic cheeks.',
       recommendedGlow: 16,
-      scaleFactor: 1.26,
-      yOffsetFactor: -0.05,
+      scaleFactor: 1.18,
+      yOffsetFactor: -0.015,
     },
     {
       id: 'futuristic-blue',
@@ -254,8 +254,8 @@ export const APP_CONFIG = {
       src: './assets/masks/futuristic-blue.svg',
       description: 'Electric-blue aerodynamic helm with holographic wrap visor and turbine pods.',
       recommendedGlow: 22,
-      scaleFactor: 1.22,
-      yOffsetFactor: -0.05,
+      scaleFactor: 1.15,
+      yOffsetFactor: -0.015,
     },
     {
       id: 'neon-tech',
@@ -264,8 +264,8 @@ export const APP_CONFIG = {
       src: './assets/masks/neon-tech.svg',
       description: 'High-contrast PCB circuit shell traced with cyan neon bus pathways.',
       recommendedGlow: 22,
-      scaleFactor: 1.22,
-      yOffsetFactor: -0.05,
+      scaleFactor: 1.14,
+      yOffsetFactor: -0.01,
     },
   ],
 

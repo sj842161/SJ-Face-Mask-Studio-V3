@@ -5,16 +5,16 @@
  * Code • Learn • Grow
  */
 
-import { APP_CONFIG } from './config.js?v=3.5';
-import { FaceEngine } from './js/face-engine.js?v=3.5';
-import { FaceTracker } from './js/face-tracking.js?v=3.5';
-import { CameraManager } from './js/camera.js?v=3.5';
-import { MaskEngine } from './js/mask-engine.js?v=3.5';
-import { EffectsEngine, COLOR_FILTERS, EFFECT_DEFINITIONS } from './js/effects.js?v=3.5';
-import { AudioEngine } from './js/audio-engine.js?v=3.5';
-import { TimelineController, formatTimecode } from './js/timeline.js?v=3.5';
-import { VideoEditor } from './js/video-editor.js?v=3.5';
-import { ExportEngine } from './js/export-engine.js?v=3.5';
+import { APP_CONFIG } from './config.js?v=3.6';
+import { FaceEngine } from './js/face-engine.js?v=3.6';
+import { FaceTracker } from './js/face-tracking.js?v=3.6';
+import { CameraManager } from './js/camera.js?v=3.6';
+import { MaskEngine } from './js/mask-engine.js?v=3.6';
+import { EffectsEngine, COLOR_FILTERS, EFFECT_DEFINITIONS } from './js/effects.js?v=3.6';
+import { AudioEngine } from './js/audio-engine.js?v=3.6';
+import { TimelineController, formatTimecode } from './js/timeline.js?v=3.6';
+import { VideoEditor } from './js/video-editor.js?v=3.6';
+import { ExportEngine } from './js/export-engine.js?v=3.6';
 
 /* ==========================================================================
    View Metadata
@@ -612,6 +612,7 @@ class SJStudioApp {
     if (mask) {
       document.getElementById('hero-mask-preview').src = mask.src;
     }
+    this._syncMaskControlValues();
     this._renderMaskStrips();
     this._renderMaskGallery();
     this._refreshActiveCanvases();
@@ -2289,9 +2290,16 @@ class SJStudioApp {
       this._resetExpressionDiagnostics();
       return;
     }
-    document.getElementById('diag-yaw').textContent = `${Math.round((face.yaw * 180) / Math.PI)}°`;
-    document.getElementById('diag-pitch').textContent = `${Math.round((face.pitch * 180) / Math.PI)}°`;
-    document.getElementById('diag-roll').textContent = `${Math.round((face.roll * 180) / Math.PI)}°`;
+    const yawDeg = Math.round((face.yaw * 180) / Math.PI);
+    const pitchDeg = Math.round((face.pitch * 180) / Math.PI);
+    const rollDeg = Math.round((face.roll * 180) / Math.PI);
+    const yawDir = Math.abs(yawDeg) < 4 ? 'C' : (yawDeg > 0 ? 'R' : 'L');
+    const pitchDir = Math.abs(pitchDeg) < 4 ? 'C' : (pitchDeg > 0 ? 'D' : 'U');
+    const rollDir = Math.abs(rollDeg) < 3 ? '' : (rollDeg > 0 ? ' CW' : ' CCW');
+
+    document.getElementById('diag-yaw').textContent = `${yawDeg > 0 ? '+' : ''}${yawDeg}° ${yawDir}`;
+    document.getElementById('diag-pitch').textContent = `${pitchDeg > 0 ? '+' : ''}${pitchDeg}° ${pitchDir}`;
+    document.getElementById('diag-roll').textContent = `${rollDeg > 0 ? '+' : ''}${rollDeg}°${rollDir}`;
     const ps = document.getElementById('diag-pose-src');
     if (ps) ps.textContent = face.poseSource || 'Landmark Fit';
     const bs = face.blendshapes;

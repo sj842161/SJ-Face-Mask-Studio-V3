@@ -5,7 +5,7 @@
  * real-time spectrum visualization, and MediaStreamAudioDestination for export.
  */
 
-import { APP_CONFIG } from '../config.js?v=3.5';
+import { APP_CONFIG } from '../config.js?v=3.6';
 
 export class AudioEngine {
   constructor(bgmAudioEl, videoEl, visualizerCanvas) {
